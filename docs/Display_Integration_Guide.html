@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Touchscreen Integration Guide</title>
+<style>
+  @page { size: Letter; margin: 0.8in; }
+  body { font-family: Segoe UI, Arial, sans-serif; font-size: 10.5pt; line-height: 1.4; color: #111; }
+  h1 { font-size: 22pt; margin: 0 0 4pt; }
+  h2 { font-size: 14pt; border-bottom: 2px solid #1a4d8f; padding-bottom: 2pt; margin-top: 18pt; color: #1a4d8f; page-break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 12pt 0 3pt; page-break-after: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 6pt 0; page-break-inside: avoid; }
+  th, td { border: 1px solid #888; padding: 3pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #e6edf7; }
+  .warn { border: 2px solid #b00020; background: #fdecee; padding: 6pt 10pt; margin: 8pt 0; page-break-inside: avoid; }
+  .note { border: 1px solid #1a4d8f; background: #eef3fa; padding: 6pt 10pt; margin: 8pt 0; page-break-inside: avoid; }
+  .small { font-size: 9pt; color: #333; }
+  code { font-family: Consolas, monospace; font-size: 9.5pt; }
+  pre { font-family: Consolas, monospace; font-size: 8.8pt; background: #f4f4f4; border: 1px solid #ccc; padding: 6pt 8pt; white-space: pre-wrap; page-break-inside: avoid; }
+</style></head><body>
+
+<h1>Touchscreen Integration Guide</h1>
+<div class="small">How to connect a touchscreen board to the Capstone remote &middot; revision 1 &middot; 2026-12-08 &middot; Protocol v3<br>
+Draft: the firmware and the Python module described here have not been compiled, run or bench-tested at the time of writing.</div>
+
+<div class="warn"><b>Read this first.</b> Your board can start the winch motor and open water valves. Follow the heartbeat rules in section 4 exactly. Test with the winch contactors disconnected and the valves unplugged until everything has been verified on the bench.</div>
+
+<h2>Quick checklist (Raspberry Pi)</h2>
+<ol>
+<li><b>Wire</b> Pi pin 8 (GPIO14, TX) to remote GPIO16, Pi pin 10 (GPIO15, RX) to remote GPIO17, Pi pin 6 (GND) to remote GND. About 330 &Omega; in series on each signal wire. Do not connect the 5 V pins together. 3.3 V logic only.</li>
+<li><b>Power</b> the Pi from its own supply. Only the grounds are shared.</li>
+<li><b>Find your model</b>: <code>cat /proc/device-tree/model</code>, and tell the project owner.</li>
+<li><b>Enable the port</b>: <code>sudo raspi-config</code>, Interface Options, Serial Port: login shell <b>No</b>, hardware <b>Yes</b>. Pi 3, 4 and Zero W/2 W: also add <code>enable_uart=1</code> to <code>config.txt</code>. Pi 5: add <code>enable_uart=1</code> to use GPIO14/15. Reboot. A 3.3 V USB-serial adapter (<code>/dev/ttyUSB0</code>) avoids all of this.</li>
+<li><b>Install</b> <code>python3-serial</code>, copy <code>docs/pi/capstone_display.py</code>, run <code>--selftest</code>. Every line must say PASS.</li>
+<li><b>Call <code>link.update(dirs, buttons)</code> on every pass of your UI loop</b> (at least every 100 ms), even when nothing is held. If your UI freezes, the module sends zeros, forgets the old inputs, and everything turns off.</li>
+<li><b>Show</b> EoT switch state, armed, and link state from the status (see section 4).</li>
+<li><b>Test</b> with the winch contactors and valves disconnected (section 7).</li>
+</ol>
+
+<h2>1. What you are building</h2>
+<p>Your touchscreen board, a <b>Raspberry Pi</b>, plugs into the <b>remote</b> (the transmitter, an ELEGOO ESP-32 38-pin kit board) over a 3-wire serial link. The remote is the only board that talks wirelessly to the vehicle. Your board never talks to the vehicle directly.</p>
+<table>
+<tr><th>Your screen sends</th><th>Your screen receives</th></tr>
+<tr><td>Forward, reverse, Soap, Main Water, Sprayer, Arm. The state of each, repeated every 50 ms.</td><td>End-of-travel switch states, vehicle valve and motor states, whether the remote is armed, whether the link to the vehicle is alive. Every 100 ms.</td></tr>
+</table>
+
+<h2>2. Wiring</h2>
+<p>All Raspberry Pi models use 3.3 V GPIO, so they connect directly to the remote's 3.3 V serial pins. The Pi model is not yet known. These steps work for every model with the 40-pin header, with the differences noted.</p>
+<table>
+<tr><th>Raspberry Pi</th><th>Remote (ELEGOO kit)</th><th>Signal</th></tr>
+<tr><td>GPIO14, TXD, header pin 8</td><td>GPIO16 (RX2)</td><td>Pi to remote</td></tr>
+<tr><td>GPIO15, RXD, header pin 10</td><td>GPIO17 (TX2)</td><td>Remote to Pi</td></tr>
+<tr><td>GND, header pin 6</td><td>GND</td><td>Common ground (required)</td></tr>
+</table>
+<ul>
+<li>TX goes to RX on the other board. Do not connect TX to TX.</li>
+<li><b>3.3 V logic only.</b> The Pi header is not 5 V tolerant. Never connect 5 V to a GPIO pin.</li>
+<li>Do <b>not</b> connect the Pi's 5 V pin to the remote's 5 V rail. Power the Pi from its own supply (a Pi can draw several amps). Only the grounds are shared.</li>
+<li>Put about 330 &Omega; in series on each signal wire. The vehicle's contactors are electrically noisy.</li>
+<li>Add a 10 k&Omega; pull-up resistor from the remote's GPIO16 (its RX2 pin) to 3.3 V, so the line does not float when your board is off or unplugged.</li>
+<li>Keep the cable short. Do not run it alongside motor or contactor wiring.</li>
+<li>Serial settings: <b>115200 baud, 8 data bits, no parity, 1 stop bit</b>.</li>
+</ul>
+<div class="note"><b>Alternative: USB-serial adapter.</b> A 3.3 V USB-to-serial adapter (CP2102 or FTDI type) plugged into the Pi, wired to the same two remote pins and GND, shows up as <code>/dev/ttyUSB0</code>. It avoids the Pi serial-port setup below and works the same on every model. Make sure it is set to 3.3 V, not 5 V.</div>
+
+<h2>3. Raspberry Pi setup</h2>
+<ol>
+<li>Enable the serial hardware and disable the serial login console: run <code>sudo raspi-config</code>, choose <i>Interface Options</i>, then <i>Serial Port</i>. Answer <b>No</b> to "login shell over serial" and <b>Yes</b> to "serial port hardware enabled". Reboot.</li>
+<li>The port to use is <code>/dev/serial0</code>. It is a link that points to the right device for your model.</li>
+<li>Install the serial library: <code>sudo apt install python3-serial</code> (or <code>pip install pyserial</code>).</li>
+<li>Copy <code>docs/pi/capstone_display.py</code> from the project onto the Pi and run <code>python3 capstone_display.py --selftest</code>. All lines must say PASS.</li>
+</ol>
+<h3>Model differences</h3>
+<table>
+<tr><th>Model</th><th>What to know</th></tr>
+<tr><td>Pi 3, 4, Zero W, Zero 2 W</td><td>Bluetooth takes the better UART. The header serial port is the "mini UART", whose speed depends on the CPU clock. Add <code>enable_uart=1</code> to <code>config.txt</code>, or use the USB adapter, or move Bluetooth off the main UART. Otherwise baud rate errors can corrupt frames.</td></tr>
+<tr><td>Pi 5 (and 500, CM5)</td><td>The default serial port is a 3-pin debug header, not the GPIO pins. Add <code>enable_uart=1</code> to <code>config.txt</code> and reboot to use GPIO14 and GPIO15. Or use the USB adapter.</td></tr>
+<tr><td>Older Pi (1, 2, Zero)</td><td>GPIO14 and GPIO15 work with no extra setting after the steps above.</td></tr>
+</table>
+<p>These settings come from the Raspberry Pi documentation (see sources). Run <code>cat /proc/device-tree/model</code> on the Pi to see which model you have, and tell the project owner.</p>
+
+<h3>Using the Python module</h3>
+<pre>from capstone_display import *
+link = DisplayLink("/dev/serial0")   # or "/dev/ttyUSB0"
+link.start()
+try:
+    while True:
+        link.update(dirs=DIR_UP if up_held else 0,    # EVERY pass of your UI loop,
+                    buttons=(BTN_SOAP if soap_on else 0))  # even if nothing is held
+        st = link.status()                   # None until the remote answers
+        # st: {"eot", "outputs", "status", "age_s"}. Treat age_s > 0.5 as
+        # "remote not connected".
+        if link.error:                       # serial thread died: show an error
+            ...
+        # ... draw your UI, handle touches, keep this loop under 100 ms ...
+finally:
+    link.stop()</pre>
+<p>The Arduino library in <code>libraries/CapstoneProtocol</code> is for ESP32 boards only. You do not need it on the Pi. The Python module implements the same frames. If you use another language, use the byte layout in section 5.</p>
+<h2>4. Rules your firmware must follow</h2>
+<table>
+<tr><th>Rule</th><th>Why</th></tr>
+<tr><td>Send an input frame at least every <b>50 ms</b> (20 Hz), continuously, even when nothing is pressed.</td><td>The remote treats your inputs as valid only if a new frame arrived in the last 150 ms.</td></tr>
+<tr><td><b>Change <code>seq</code> in every frame</b> (increment, wrapping at 65535).</td><td>If the remote sees the same <code>seq</code> repeated, it treats the display as frozen and ignores it. This catches a crashed program that keeps resending one frame.</td></tr>
+<tr><td>Send the <b>current</b> state, not events. A bit is 1 while the button is held (or in its "on" state), 0 otherwise.</td><td>Stopping means sending zeros, or sending nothing.</td></tr>
+<tr><td>Frames must stop or go to zero if the UI hangs. A separate sender thread that keeps running would hide a frozen screen.</td><td>The provided Python module handles this: your UI loop must call <code>update()</code> at least every 100 ms, or it sends all zeros and clears the stored inputs. If you write your own sender, copy that behavior. Linux does not guarantee timing, so keep the UI loop fast and avoid blocking calls in it.</td></tr>
+<tr><td>Never set UP and DOWN together on purpose.</td><td>The vehicle treats that as stop.</td></tr>
+<tr><td>Do not latch anything in a way that survives a UI crash.</td><td>The only safe latch is a flag in the same code that sends the frames.</td></tr>
+</table>
+<div class="note"><b>Latching buttons are fine.</b> If you want "tap to turn Soap on, tap again to turn off," keep that state in your firmware and put it in every frame. If your firmware stops, the frames stop and the valve closes within about a quarter of a second.</div>
+
+<h3>What the remote does with your inputs</h3>
+<ul>
+<li>Your directions and the joystick's are OR-ed together. UP from one and DOWN from the other means stop.</li>
+<li><b>Arm</b>: a press (0 then 1) toggles armed on the remote. Hold it for at least one or two frames, then release. Holding it does nothing more. If your board starts up already sending Arm=1, it will not toggle.</li>
+<li>Driving requires the remote to be armed. The vehicle also applies a 250 ms start dwell, a 20 s maximum run, and end-of-travel limits. You do not need to implement these, but show them to the user.</li>
+<li>Soap, Main Water and Sprayer do <b>not</b> require Arm.</li>
+<li>Aux valve: no control. Left-right: no function.</li>
+</ul>
+
+<h3>Remote behaviors your screen must handle</h3>
+<p>These describe what the remote's firmware does. Design your UI around them, and read the status bits rather than assuming. This behavior has not yet been tested on the hardware.</p>
+<table>
+<tr><th>Behavior</th><th>What your screen should do</th></tr>
+<tr><td>The remote <b>disarms itself</b> on link loss, when an end-of-travel switch <b>newly</b> trips, and after 30 s with no stick or direction input. Directions from your screen count as input.</td><td>Show the Armed bit from every status frame. Do not keep your own "armed" state. When Armed goes to 0, show disarmed and let the user press Arm again.</td></tr>
+<tr><td>The user can <b>re-arm while a switch is still tripped</b> and drive away from the limit. The vehicle blocks only the direction that switch limits (switches 1 and 2 forward, 3 and 4 reverse).</td><td>Show which EoT switch (1 to 4) is tripped, for example "At forward limit. Drive away." Keep the Arm button usable. Show the blocked direction as unavailable, not both. The Motor Blocked output bit (bit 5) is set when a requested direction is being blocked.</td></tr>
+<tr><td>The remote's LEDs show link loss (all four blink) and tripped switches (steady). Your screen should show the same information.</td><td>Always show EoT bits 0 to 3 and Link OK.</td></tr>
+<tr><td>Pressing Arm with no link does nothing useful. The remote falls straight back to disarmed.</td><td>When Link OK is 0, show "No link to vehicle" and gray out motion and valve buttons.</td></tr><tr><td>Motion starts only after about 250 ms of the same direction, except the first move right after arming. It stops after 20 s of continuous running.</td><td>Tell the user to hold the direction and release it to restart. Do not add your own retry logic.</td></tr>
+<tr><td>Soap, Main Water and Sprayer open only while your frames keep asking for them. They close about a quarter of a second after your frames stop.</td><td>If you offer tap-on, tap-off buttons, show the real state from Output bits 0 to 2 of the status, not your own button state. A mismatch means the valve is not on.</td></tr>
+<tr><td>Arming with a direction already held: the remote waits for the direction to be released before it forwards motion.</td><td>Do not show an error. Motion starts after the user releases and pushes again.</td></tr>
+<tr><td>The remote also reports Link OK = 0 if the vehicle stops accepting its commands (even if the vehicle still replies), for example after the remote reboots.</td><td>Treat it like any lost link.</td></tr>
+<tr><td>Link OK = 0 means EoT and output bytes are 0 and meaningless.</td><td>Do not display "all clear" when the link is lost.</td></tr>
+</table>
+
+<h2>5. Wire format</h2>
+<p>All frames use the same envelope. Multi-byte numbers are little-endian (low byte first).</p>
+<table>
+<tr><th>Offset</th><th>Size</th><th>Field</th><th>Value</th></tr>
+<tr><td>0</td><td>2</td><td>Magic</td><td><code>0x57 0x43</code> (the number 0x4357)</td></tr>
+<tr><td>2</td><td>1</td><td>Version</td><td><code>3</code></td></tr>
+<tr><td>3</td><td>1</td><td>Type</td><td><code>0x10</code> display input, <code>0x11</code> display status</td></tr>
+<tr><td>4</td><td>1</td><td>Body length</td><td>4 for input, 3 for status</td></tr>
+<tr><td>5</td><td>n</td><td>Body</td><td>see below</td></tr>
+<tr><td>5+n</td><td>2</td><td>CRC-16</td><td>CCITT-FALSE (poly 0x1021, init 0xFFFF, no reflection, no final XOR) over bytes 0 to 4+n. Low byte first.</td></tr>
+</table>
+
+<h3>Display input (your board to the remote), type 0x10, 11 bytes</h3>
+<table>
+<tr><th>Body byte</th><th>Field</th><th>Bits</th></tr>
+<tr><td>0-1</td><td><code>seq</code></td><td>u16, must change each frame</td></tr>
+<tr><td>2</td><td><code>dirs</code></td><td>bit0 Up (forward), bit1 Down (reverse), bit2 Left, bit3 Right. Left and Right are ignored.</td></tr>
+<tr><td>3</td><td><code>buttons</code></td><td>bit0 Soap, bit1 Arm, bit2 Main Water, bit3 Sprayer</td></tr>
+</table>
+
+<h3>Display status (the remote to your board), type 0x11, 10 bytes</h3>
+<table>
+<tr><th>Body byte</th><th>Field</th><th>Bits</th></tr>
+<tr><td>0</td><td><code>eot_state</code></td><td>bit0 to bit3 = end-of-travel switch 1 to 4. 1 means tripped, open or its wire is broken.</td></tr>
+<tr><td>1</td><td><code>output_state</code></td><td>bit0 Main Water, bit1 Soap, bit2 Sprayer, bit3 Aux, bit4 Motor running, bit5 Motor blocked by a limit</td></tr>
+<tr><td>2</td><td><code>status</code></td><td>bit0 Armed, bit1 Link OK (vehicle feedback is fresh)</td></tr>
+</table>
+<p>When Link OK is 0, the EoT and output bytes are sent as 0 and mean "unknown". Show a "link lost" state and nothing else.</p>
+
+<h3>Test vectors</h3>
+<p>Use these to check your CRC and byte order. They were computed by hand-written script from the spec above, not captured from hardware.</p>
+<pre>Display input, seq=1, Up held:
+57 43 03 10 04 01 00 01 00 DE 95
+
+Display input, seq=2, Soap + Main Water held:
+57 43 03 10 04 02 00 00 05 96 6D
+
+Display status, EoT1 tripped, Soap output on, armed + link OK:
+57 43 03 11 03 01 02 03 2A A2
+
+CRC-16/CCITT-FALSE check: the ASCII text "123456789" gives 0x29B1</pre>
+
+<h2>6. Example</h2>
+<p>See "Using the Python module" in section 3 for a complete usage example, and <code>docs/pi/capstone_display.py</code> for the implementation. It sends a frame every 50 ms with a new <code>seq</code>, reads and checks status frames, and zeros all inputs if the UI stops calling <code>update()</code>. If the serial thread ever dies it stores the reason in <code>link.error</code>. Check it in your loop and show "link to remote failed". The remote then ignores the display within 150 ms. It has not been run on hardware. Run its self-test first.</p>
+<h2>7. Bench test plan</h2>
+<ol>
+<li>Disconnect the winch contactors and valves. Power the remote and the vehicle controller. Run <code>python3 capstone_display.py --selftest</code> on the Pi.</li>
+<li>Connect only GND first, then the two signal wires.</li>
+<li>Print each status the module returns. With the remote powered and the vehicle off, you should see Link OK = 0. With both on, Link OK = 1.</li>
+<li>Send your frames with all buttons at 0. Confirm nothing activates.</li>
+<li>Soap: set the bit. The vehicle's Soap relay clicks. Clear the bit. It releases within about 0.15 to 0.3 s.</li>
+<li>Heartbeat: set the Soap bit, then stop sending frames (or unplug TX). Also test a frozen UI: stop calling <code>update()</code> while the sender keeps running. The relay must release in about 0.15 to 0.3 s. Repeat with a frame that keeps the same <code>seq</code>.</li>
+<li>Arm: press Arm on the screen. The status must show Armed = 1. Press again, Armed = 0.</li>
+<li>Motion (only with contactors disconnected, watching relay clicks or LEDs): arm, hold Up. Expect relay CH5 or CH6 after a quarter second. Hold Up and Down together, nothing moves.</li>
+<li>Cross-source: hold Up on the screen and Down on the joystick. Nothing moves.</li>
+<li>Only reconnect real loads after the vehicle owner signs off.</li>
+</ol>
+
+<h2>8. Troubleshooting</h2>
+<table>
+<tr><th>Symptom</th><th>Likely cause</th></tr>
+<tr><td>Nothing received from the remote</td><td>TX and RX swapped, no shared GND, wrong pins, or wrong baud rate. On the Pi: serial hardware not enabled, console still using the port, wrong device name, or the mini UART needs <code>enable_uart=1</code>. Check with <code>ls -l /dev/serial0</code> and <code>sudo raspi-config</code>.</td></tr>
+<tr><td>Frames received but buttons have no effect</td><td>Wrong protocol version, bad CRC, <code>seq</code> not changing, or less than one frame every 150 ms.</td></tr>
+<tr><td>Inputs work then stop</td><td>Your loop blocked for more than 100 ms (the module then sends zeros). Remove long delays or slow redraws from the sending path.</td></tr>
+<tr><td>Arm toggles twice</td><td>A bouncing touch target sent Arm 1, 0, 1. Debounce the touch and send Arm=1 for only a few frames per press.</td></tr>
+<tr><td>Noise or garbage bytes when the cable is unplugged or the remote is off</td><td>A floating RX line picks up noise. The parser ignores it because every frame is CRC-checked. Do not remove the CRC check. Add a 10 k&Omega; pull-up from the remote's GPIO16 to 3.3 V to quiet it.</td></tr>
+<tr><td>Permission denied opening the port</td><td>Add your user to the <code>dialout</code> group: <code>sudo usermod -aG dialout $USER</code>, then log out and in.</td></tr>
+<tr><td>Frames drop out under load</td><td>The UI loop or the Pi is too busy. Reduce UI work, close other programs, and keep <code>update()</code> and the sender running smoothly.</td></tr>
+</table>
+
+<h2>9. AI assistance and sources</h2>
+<p><b>AI assistance disclosure.</b> This guide, the touchscreen protocol and the firmware changes it describes were written with Kiro, an AI coding assistant, working under the direction of the project author on 2026-12-08. Kiro did not compile the code or test it on hardware. The test vectors were computed with a script, not captured from a device. Verify them before relying on them. Check your course's policy on AI use before submitting.</p>
+<p><b>Suggested citation:</b> Kiro (AI assistant). (2026). <i>Touchscreen UART protocol and integration guide for the Capstone car wash controller</i> [AI-generated code and text]. Used through the Kiro IDE, 8 December 2026. The underlying model was selected automatically by the service and is not identified here.</p>
+<p><b>Sources consulted:</b></p>
+<ol class="small">
+<li>Raspberry Pi Ltd. <i>Raspberry Pi documentation, Configuration: UARTs</i>. https://www.raspberrypi.com/documentation/computers/configuration.html. Accessed 2026-12-08. Used for GPIO14/GPIO15 on header pins 8 and 10, /dev/serial0, the mini-UART clock caveat, Pi 5 debug-header default, enable_uart=1, and the raspi-config serial steps.</li>
+<li>Waveshare. <i>ESP32-S3-Relay-6CH</i> (wiki and product page). https://www.waveshare.com/wiki/ESP32-S3-Relay-6CH and https://www.waveshare.com/product/esp32-related/industrial-controller/esp32-s3-relay-6ch.htm. Accessed 2026-12-08.</li>
+<li>ShillehTek. <i>ESP32 Dev Board Manual, USB-C CP2102</i>. https://shillehtek.com/blogs/shillehtek-product-manuals/esp32-dev-board-cp2102-type-c-4mb-manual. Search-result summary only.</li>
+<li>TeachMeMicro. <i>ESP32 Pinout Diagram (WROOM-32)</i>. https://www.teachmemicro.com/esp32-pinout-diagram-wroom-32/. Search-result summary only.</li>
+<li>CRC-16/CCITT-FALSE parameters and the "123456789" check value are standard published values (check value 0x29B1). The assistant's script reproduced that value.</li>
+<li>Not independently sourced: ESP32 pin restrictions, the <code>dialout</code> group fix, and general Linux timing behavior. Verify against the Espressif ESP32 datasheet and your Pi OS documentation. The Python module was not executed by the assistant.</li>
+</ol>
+
+</body></html>

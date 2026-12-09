@@ -147,4 +147,98 @@ bool unpackFeedback(const uint8_t* in, size_t in_len, FeedbackPacket& out) {
   return true;
 }
 
+size_t packDisplayInput(const DisplayInputPacket& in, uint8_t* out, size_t out_cap) {
+  if (out == nullptr || out_cap < kDisplayInputFrameSize) {
+    return 0;
+  }
+  uint8_t* p = write_header(out, kMsgDisplayInput, kDisplayInputBodySize);
+  put_u16(p + 0, in.seq);
+  p[2] = in.dirs;
+  p[3] = in.buttons;
+  const size_t crc_region = kHeaderSize + kDisplayInputBodySize;
+  put_u16(out + crc_region, crc16(out, crc_region));
+  return kDisplayInputFrameSize;
+}
+
+bool unpackDisplayInput(const uint8_t* in, size_t in_len, DisplayInputPacket& out) {
+  const uint8_t* body = nullptr;
+  if (!validate_frame(in, in_len, kMsgDisplayInput, kDisplayInputBodySize, &body)) {
+    return false;
+  }
+  out.seq     = get_u16(body + 0);
+  out.dirs    = body[2];
+  out.buttons = body[3];
+  return true;
+}
+
+size_t packDisplayStatus(const DisplayStatusPacket& in, uint8_t* out, size_t out_cap) {
+  if (out == nullptr || out_cap < kDisplayStatusFrameSize) {
+    return 0;
+  }
+  uint8_t* p = write_header(out, kMsgDisplayStatus, kDisplayStatusBodySize);
+  p[0] = in.eot_state;
+  p[1] = in.output_state;
+  p[2] = in.status;
+  const size_t crc_region = kHeaderSize + kDisplayStatusBodySize;
+  put_u16(out + crc_region, crc16(out, crc_region));
+  return kDisplayStatusFrameSize;
+}
+
+bool unpackDisplayStatus(const uint8_t* in, size_t in_len, DisplayStatusPacket& out) {
+  const uint8_t* body = nullptr;
+  if (!validate_frame(in, in_len, kMsgDisplayStatus, kDisplayStatusBodySize, &body)) {
+    return false;
+  }
+  out.eot_state    = body[0];
+  out.output_state = body[1];
+  out.status       = body[2];
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// FrameStream: resynchronizing byte-stream frame extractor.
+// ---------------------------------------------------------------------------
+
+void FrameStream::drop(size_t count) {
+  if (count >= n_) {
+    n_ = 0;
+    return;
+  }
+  for (size_t i = 0; i + count < n_; ++i) {
+    buf_[i] = buf_[i + count];
+  }
+  n_ -= count;
+}
+
+bool FrameStream::push(uint8_t byte) {
+  // A frame returned by the previous call is consumed now.
+  if (frameLen_ != 0) {
+    drop(frameLen_);
+    frameLen_ = 0;
+  }
+  if (n_ == kMaxFrameSize) {
+    drop(1);  // cannot happen with valid framing; keeps the buffer bounded
+  }
+  buf_[n_++] = byte;
+
+  const uint8_t magicLo = static_cast<uint8_t>(kMagic & 0xFF);
+  const uint8_t magicHi = static_cast<uint8_t>((kMagic >> 8) & 0xFF);
+  const size_t  maxBody = kMaxFrameSize - kHeaderSize - kCrcSize;
+
+  while (n_ > 0) {
+    if (buf_[0] != magicLo) { drop(1); continue; }
+    if (n_ >= 2 && buf_[1] != magicHi) { drop(1); continue; }
+    if (n_ < kHeaderSize) break;
+    if (buf_[2] != kProtocolVersion || buf_[4] > maxBody) { drop(1); continue; }
+    const size_t total = kHeaderSize + buf_[4] + kCrcSize;
+    if (n_ < total) break;
+    if (crc16(buf_, total - kCrcSize) == get_u16(buf_ + total - kCrcSize)) {
+      frameLen_ = total;
+      return true;
+    }
+    drop(1);  // bad CRC: rescan from the next byte
+  }
+  return false;
+}
+
 }  // namespace capstone

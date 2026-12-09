@@ -1,4 +1,4 @@
-// Receiver.ino  —  Car wash vehicle board (ESP32-WROOM-32UE)
+// Receiver.ino  —  Car wash vehicle board (Waveshare ESP32-S3-Relay-6CH)
 //
 // Role: receive joystick/button commands from the transmitter over ESP-NOW,
 // drive solenoids and the winch/drive motor direction contactors, read the
@@ -8,7 +8,7 @@
 //   - 4 EoT switches are NORMALLY CLOSED. Closed(LOW) = OK, Open(HIGH) = STOP.
 //     An open reads the same whether the limit was reached or a wire/switch
 //     failed, so any fault fails safe (motor stops).
-//   - Motor direction is two 12 V contactors (J10 C/D). They are MUTUALLY
+//   - Motor direction is two external 12 V contactors (relays CH5/CH6). They are MUTUALLY
 //     EXCLUSIVE: serviceMotor() guarantees both are never energized at once
 //     and enforces a dead-time between opposite directions.
 //   - All outputs boot OFF and stay OFF until a valid, fresh command arrives.
@@ -23,7 +23,9 @@
 //   direction, which EoT limits which direction, dead-time duration, and the
 //   button->solenoid mapping. Isolated in applyCommand()/serviceMotor().
 //
-// Board target: generic ESP32 (ESP32 Dev Module), PSRAM disabled.
+// Board target: ESP32S3 Dev Module, USB CDC On Boot enabled, 16 MB flash,
+// PSRAM disabled. Relays are active HIGH; the winch motor current goes through
+// external contactors, never the on-board relay contacts.
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -39,6 +41,10 @@
 // 3.x. This firmware targets 3.x (const esp_now_recv_info_t*). Fail loudly at
 // compile time on an older core rather than producing a wrong-signature build.
 // ---------------------------------------------------------------------------
+#if !defined(CONFIG_IDF_TARGET_ESP32S3)
+#error "Receiver targets the ESP32-S3 (Waveshare ESP32-S3-Relay-6CH). Select ESP32S3 Dev Module."
+#endif
+
 #if !defined(ESP_ARDUINO_VERSION) || \
     ESP_ARDUINO_VERSION < ESP_ARDUINO_VERSION_VAL(3, 0, 0)
 #error "This firmware requires arduino-esp32 core 3.0.0 or newer."
@@ -132,7 +138,7 @@ static bool    g_motorInhibited = false;
 // ---------------------------------------------------------------------------
 // Motor direction state machine.
 //
-// J10 C/D drive two 12 V direction contactors for the winch/drive motor. They
+// Relays CH5/CH6 drive the coils of two external 12 V direction contactors for the winch/drive motor. They
 // are mutually exclusive: both energized = short / opposing command. To change
 // direction we must open the active contactor, wait a dead-time for its
 // contacts to physically separate, then close the other. This is done without
@@ -178,7 +184,7 @@ static bool g_prevArmed = false;
 // ---------------------------------------------------------------------------
 // Task watchdog. loop() must feed it each pass; if loop() hangs (a blocking
 // call, a bug) the chip resets. On reset every output pin floats/releases and
-// the hardware gate/contactor pull-downs open everything, so a hang fails to
+// the relay drivers de-energize everything, so a hang fails to
 // the safe state. Critical for an assistive-tech device where a person may be
 // in contact with the mechanism. CONFIG POINT (timeout).
 // ---------------------------------------------------------------------------
@@ -208,22 +214,26 @@ void onCommandReceived(const esp_now_recv_info_t* info,
     }
   }
 
-  portENTER_CRITICAL_ISR(&g_mux);
-  // Drop duplicates / out-of-order using sequence numbers.
-  bool accept = !g_link.seqInit || seqIsNewer(cmd.seq, g_link.lastSeq);
+  portENTER_CRITICAL_SAFE(&g_mux);
+  // Drop duplicates / out-of-order using sequence numbers. Exception: after the
+  // link has been silent longer than kLinkTimeoutMs, accept any valid frame, so a
+  // transmitter that rebooted (and restarted its counter) is not ignored.
+  const uint32_t nowCb = millis();
+  bool accept = !g_link.seqInit || seqIsNewer(cmd.seq, g_link.lastSeq) ||
+                (nowCb - g_link.lastRxMs) > kLinkTimeoutMs;
   if (accept) {
     g_link.lastSeq   = cmd.seq;
     g_link.seqInit   = true;
     g_link.lastCmd   = cmd;
     g_link.hasCommand = true;
-    g_link.lastRxMs  = millis();
+    g_link.lastRxMs  = nowCb;
     if (!g_txMacKnown) {
       // Latch onto the first valid sender until a MAC is hard-configured.
       for (int i = 0; i < 6; ++i) g_txMac[i] = info->src_addr[i];
       g_txMacKnown = true;
     }
   }
-  portEXIT_CRITICAL_ISR(&g_mux);
+  portEXIT_CRITICAL_SAFE(&g_mux);
 }
 
 // ===========================================================================
@@ -268,7 +278,10 @@ void serviceMotor(uint32_t now) {
   // If commanded to stop, or asked to reverse while a contactor is live,
   // open everything first and start the dead-time.
   if (g_motor.desired == kDirStop) {
-    if (g_motor.current != kDirStop) motorStop();  // also clears max-run lockout
+    if (g_motor.current != kDirStop) motorStop();
+    // Releasing to stop always clears the max-run lockout, even when the motor
+    // was already off because the lockout itself stopped it.
+    g_motor.maxRunLockout = false;
     return;
   }
 
@@ -335,6 +348,10 @@ void allSolenoidsOff() {
 }
 
 void enterSafeState() {
+  // After a reset or a stale link, the next armed=1 is not a fresh arm: only an
+  // observed 0 -> 1 transition may waive the start dwell.
+  g_prevArmed = true;
+  g_motor.dwellWaived = false;
   requestMotorDir(kDirStop);
   motorStop();
   allSolenoidsOff();
@@ -384,21 +401,25 @@ bool updateEot(EotChannel& ch, uint32_t now) {
 void applyCommand(const CommandPacket& cmd, bool blockForward,
                   bool blockReverse, bool motorHeartbeatOk) {
   // --- Solenoids ---
-  // Only Soap has a transmitter input in the current digital-stick design
-  // (top trigger). Mains water / Sprayer / Aux have no remote control yet;
-  // they stay OFF here and are available for firmware/automation later.
-  // CONFIG POINT: drive kSolMainWater / kSolSprayer / kSolAux from here when
-  // their control source is decided (e.g. auto-open Mains while Soap is on).
-  const bool wSoap = bitRead(cmd.buttons, kBtnSoap);
+  // Soap (joystick trigger or touchscreen), Main Water and Sprayer
+  // (touchscreen) each follow their button bit. The transmitter only sets a
+  // bit while the input is held and fresh, and this whole function only runs
+  // while the link is fresh, so a lost link or stale display closes the valve.
+  // Soap and Sprayer are independent of Main Water here; if the plumbing needs
+  // Main Water open for them to flow, add that rule here (CONFIG POINT).
+  // Aux has no control source yet and stays OFF.
+  const bool wSoap      = bitRead(cmd.buttons, kBtnSoap);
+  const bool wMainWater = bitRead(cmd.buttons, kBtnMainWater);
+  const bool wSprayer   = bitRead(cmd.buttons, kBtnSprayer);
 
-  digitalWrite(rx_pins::kSolSoap,      wSoap ? HIGH : LOW);
-  digitalWrite(rx_pins::kSolMainWater, LOW);
-  digitalWrite(rx_pins::kSolSprayer,   LOW);
+  digitalWrite(rx_pins::kSolSoap,      wSoap      ? HIGH : LOW);
+  digitalWrite(rx_pins::kSolMainWater, wMainWater ? HIGH : LOW);
+  digitalWrite(rx_pins::kSolSprayer,   wSprayer   ? HIGH : LOW);
   digitalWrite(rx_pins::kSolAux,       LOW);
 
   bitWrite(g_outputState, kOutSoap,      wSoap);
-  bitWrite(g_outputState, kOutMainWater, 0);
-  bitWrite(g_outputState, kOutSprayer,   0);
+  bitWrite(g_outputState, kOutMainWater, wMainWater);
+  bitWrite(g_outputState, kOutSprayer,   wSprayer);
   bitWrite(g_outputState, kOutAux,       0);
 
   // --- Motor: digital stick directions select a direction contactor. ---
@@ -442,16 +463,26 @@ void applyCommand(const CommandPacket& cmd, bool blockForward,
   const bool wantedMotion = (up != down);  // exactly one direction requested
   g_motorInhibited = wantedMotion && (desired == kDirStop);
 
-  // Report intent now; serviceMotor() reconciles the actual outputs.
-  bitWrite(g_outputState, kOutMotorActive, desired != kDirStop ? 1 : 0);
+  // kOutMotorActive is set in loop() after serviceMotor(), from the real state.
   bitWrite(g_outputState, kOutMotorInhibited, g_motorInhibited ? 1 : 0);
 }
 
 // ===========================================================================
 // Feedback
 // ===========================================================================
+// Copy the latched transmitter MAC under the lock (the callback writes it).
+static bool snapshotTxMac(uint8_t out[6]) {
+  bool known;
+  portENTER_CRITICAL(&g_mux);
+  known = g_txMacKnown;
+  if (known) memcpy(out, g_txMac, 6);
+  portEXIT_CRITICAL(&g_mux);
+  return known;
+}
+
 void sendFeedback(uint16_t ackSeq, uint8_t eotMask) {
-  if (!g_txMacKnown) {
+  uint8_t mac[6];
+  if (!snapshotTxMac(mac)) {
     return;  // nobody to talk to yet
   }
 
@@ -465,16 +496,17 @@ void sendFeedback(uint16_t ackSeq, uint8_t eotMask) {
   if (n == 0) {
     return;
   }
-  esp_now_send(g_txMac, frame, n);
+  esp_now_send(mac, frame, n);
 }
 
 // Ensure the transmitter is registered as an ESP-NOW peer before sending.
 void ensurePeer() {
-  if (!g_txMacKnown) return;
-  if (esp_now_is_peer_exist(g_txMac)) return;
+  uint8_t mac[6];
+  if (!snapshotTxMac(mac)) return;
+  if (esp_now_is_peer_exist(mac)) return;
 
   esp_now_peer_info_t peer{};
-  for (int i = 0; i < 6; ++i) peer.peer_addr[i] = g_txMac[i];
+  for (int i = 0; i < 6; ++i) peer.peer_addr[i] = mac[i];
   peer.channel = kEspNowChannel;
   peer.encrypt = false;
   esp_now_add_peer(&peer);
@@ -517,8 +549,8 @@ void setup() {
   esp_now_register_recv_cb(onCommandReceived);
 
   // --- Task watchdog: reset the chip if loop() stops feeding it. ---
-  // On reset all outputs release and the hardware pull-downs open the motor
-  // contactors and solenoid MOSFETs -> safe. arduino-esp32 3.x API.
+  // On reset all outputs release and the relays de-energize, opening the contactor
+  // coils and solenoid valves -> safe. arduino-esp32 3.x API.
   esp_task_wdt_config_t wdt_cfg = {
     .timeout_ms = kWdtTimeoutMs,
     .idle_core_mask = 0,   // don't watch idle tasks
@@ -569,12 +601,17 @@ void loop() {
 
   // --- Link freshness (two levels). ---
   // General link timeout -> full safe state (motor + solenoids off).
-  const bool linkStale = !haveCmd || (now - lastRx) > kLinkTimeoutMs;
+  // Read the clock AFTER the snapshot of lastRx. The callback can stamp lastRx
+  // after the loop-top `now` was taken; subtracting from that older `now` would
+  // wrap to ~4e9 and look stale. A fresh read is never older than the stamp, so
+  // the modular subtraction is correct (also across the 49.7-day millis wrap).
+  const uint32_t age = millis() - lastRx;
+  const bool linkStale = !haveCmd || age > kLinkTimeoutMs;
   // Tighter MOTION HEARTBEAT -> motor only runs on a very recent command.
   // Bounds how far a heavy machine can coast if the receiver loses the remote
   // mid-travel, independent of the looser link timeout above.
   const bool motorHeartbeatOk =
-      haveCmd && (now - lastRx) <= kMotorHeartbeatMs;
+      haveCmd && age <= kMotorHeartbeatMs;
 
   if (linkStale) {
     // No fresh command at all: everything off.
@@ -589,6 +626,8 @@ void loop() {
   // Runs regardless of link state so dead-time and mutual exclusion are always
   // enforced, even while transitioning into the safe state.
   serviceMotor(now);
+  // Report what the contactors are really doing, not just what was requested.
+  bitWrite(g_outputState, kOutMotorActive, g_motor.current != kDirStop ? 1 : 0);
 
   // --- Periodic feedback to the transmitter. ---
   static uint32_t lastFb = 0;
