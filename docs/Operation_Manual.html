@@ -50,9 +50,10 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Joystick UP (or any upward diagonal)</td><td>Drive forward</td></tr>
 <tr><td>Joystick DOWN (or any downward diagonal)</td><td>Drive reverse</td></tr>
 <tr><td>Joystick LEFT / RIGHT alone</td><td>No function</td></tr>
-<tr><td>Top trigger</td><td>Soap valve open while held</td></tr>
+<tr><td>Top trigger</td><td>Soap while held (armed only)</td></tr>
 <tr><td>Top button</td><td>Arm / disarm (a quick press toggles it; no holding)</td></tr>
-<tr><td>Touchscreen</td><td>Forward, reverse, Soap, Main Water, Sprayer, Arm</td></tr>
+<tr><td>Touchscreen</td><td>Forward, reverse, Soap, Main Water, Sprayer, Arm (water only while armed)</td></tr>
+<tr><td>Driving (either direction)</td><td>Sprays plain water automatically while the motor runs</td></tr>
 </table>
 <p>UP and DOWN at the same time (from the joystick, the touchscreen, or one of each) means <b>stop</b>.</p>
 
@@ -89,11 +90,22 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 
 <h2>5. Water: Soap, Main Water, Sprayer</h2>
 <ul>
-<li><b>Soap</b>: top trigger on the remote, or the Soap button on the touchscreen.</li>
-<li><b>Main Water</b> and <b>Sprayer</b>: touchscreen buttons only.</li>
-<li>Each valve is open only while its input is held (or while the touchscreen button is showing "on"). The touchscreen must keep refreshing at least every 0.15 s. If it freezes, crashes or is unplugged, the valves close within about a quarter of a second. If the wireless link drops, they close within 0.3 s.</li>
-<li>The three valves are independent. Opening Soap does not open Main Water automatically. Open Main Water first if the plumbing needs it.</li>
-<li>Valves can run whether or not the remote is armed. Only driving needs Arm.</li>
+<table>
+<tr><th>Valve</th><th>How it turns on</th><th>Needs Arm?</th></tr>
+<div class="warn"><b>No water unless armed.</b> While the remote is disarmed, every valve stays closed and nothing is under pressure, whatever buttons are pressed.</div>
+<table>
+<tr><th>What you do (while armed)</th><th>What sprays</th></tr>
+<tr><td>Drive forward or reverse</td><td><b>Plain water</b> (Sprayer and Main Water open while the motor runs)</td></tr>
+<tr><td>Pull and hold the trigger (or touchscreen Soap)</td><td><b>Water and soap</b> for as long as it is held, moving or not. The soap injector needs water flowing, so water always runs with soap.</td></tr>
+<tr><td>Release the trigger while driving</td><td>Back to plain water</td></tr>
+<tr><td>Release the trigger while stopped</td><td>Nothing</td></tr>
+<tr><td>Touchscreen Sprayer or Main Water button</td><td>Plain water while held, even when not driving</td></tr>
+<tr><td>Stop driving, release everything</td><td>Nothing</td></tr>
+</table>
+<ul>
+<li>Plain-water spray stops when the motor stops (stick released, end-of-travel stop, 20 s run limit, or a lost link).</li>
+<li>When the remote disarms for any reason (Arm pressed, end-of-travel trip, link loss, 30 s inactivity), all water stops, including Soap.</li>
+<li>Each input only works while it is held (or while the touchscreen button is showing "on"). The touchscreen must keep refreshing at least every 0.15 s. If it freezes, crashes or is unplugged, its valves close within about a quarter of a second. If the wireless link drops, everything closes within 0.3 s.</li>
 </ul>
 
 <h2>6. End-of-travel switches</h2>
@@ -117,7 +129,9 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Arms but will not drive</td><td>E-stop pressed? Contactor power on? You need to hold the stick 0.25 s after the first move.</td></tr>
 <tr><td>Motor stops mid-run</td><td>20 s run limit, link drop, or an end-of-travel switch opened. Check wiring.</td></tr>
 <tr><td>Drives the wrong way</td><td>Direction mapping is a configuration point. Tell the maintainer. Do not rewire the contactors yourself.</td></tr>
-<tr><td>Valve will not open</td><td>Water supply, relay and valve wiring. Touchscreen button must be held or showing "on".</td></tr>
+<tr><td>No water at all</td><td>Is the remote armed? No water flows while disarmed. Then check the water supply, relay and valve wiring.</td></tr>
+<tr><td>Plain water but no soap</td><td>Hold the trigger; soap only runs while it is held. If water flows but no soap comes out, check the soap supply and the injector.</td></tr>
+<tr><td>Water sprays when it should not</td><td>Driving always sprays plain water. If water flows while disarmed or stopped with nothing held, press the E-stop, close the supply and report it.</td></tr>
 <tr><td>Valve stays open</td><td>Press the E-stop and close the water supply. Report it. This is a fault.</td></tr>
 <tr><td>Touchscreen does nothing</td><td>Check the cable (3 wires). The joystick still works without it.</td></tr>
 </table>
@@ -132,6 +146,10 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Direction dead time</td><td>100 ms</td><td><code>kMotorDeadTimeMs</code>, Receiver.ino</td></tr>
 <tr><td>Arm inactivity timeout</td><td>30 s</td><td><code>kArmInactivityMs</code>, Transmitter.ino</td></tr>
 <tr><td>Touchscreen heartbeat</td><td>150 ms</td><td><code>kDisplayHeartbeatMs</code>, Transmitter.ino</td></tr>
+<tr><td>All water needs Arm</td><td>On</td><td><code>kWaterNeedsArm</code>, Receiver.ino</td></tr>
+<tr><td>Plain-water spray while driving</td><td>On</td><td><code>kSprayerOnMovement</code>, Receiver.ino</td></tr>
+<tr><td>Soap forces water flow (injector)</td><td>On</td><td><code>kSoapNeedsWaterFlow</code>, Receiver.ino</td></tr>
+<tr><td>Sprayer opens Main Water</td><td>On</td><td><code>kSprayerOpensMainWater</code>, Receiver.ino</td></tr>
 <tr><td>EoT to direction map</td><td>1, 2 forward; 3, 4 reverse</td><td><code>kEotLimits[]</code>, BoardPins.h</td></tr>
 </table>
 

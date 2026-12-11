@@ -340,11 +340,60 @@ void serviceMotor(uint32_t now) {
   g_motor.waiting = false;
 }
 
+// ---------------------------------------------------------------------------
+// Water valve rules. CONFIG POINTS.
+// ---------------------------------------------------------------------------
+// Every valve (Soap, Main Water, Sprayer) only opens while the remote is
+// armed. Disarmed = no pressure anywhere, whatever buttons are pressed.
+static const bool kWaterNeedsArm = true;
+// Plain-water spray turns on automatically while the motor is actually driving
+// (a contactor is energized), in either direction.
+static const bool kSprayerOnMovement = true;
+// Soap goes through an injector that only works with water flowing, so while
+// Soap is on (trigger held) the water path (Main Water + Sprayer) is forced
+// open too. Soap never opens without water flowing. Keep true for this
+// plumbing.
+static const bool kSoapNeedsWaterFlow = true;
+// The sprayer is downstream of Main Water, so whenever it is on, Main Water
+// opens too. Set false if the plumbing does not need it.
+static const bool kSprayerOpensMainWater = true;
+
+// Requested valve states from the last applied command (applyCommand writes,
+// driveSolenoids reads; both run in loop()).
+static bool g_wantSoap      = false;
+static bool g_wantMainWater = false;
+static bool g_wantSprayer   = false;
+
 void allSolenoidsOff() {
+  g_wantSoap = g_wantMainWater = g_wantSprayer = false;
   digitalWrite(rx_pins::kSolMainWater, LOW);
   digitalWrite(rx_pins::kSolSoap,      LOW);
   digitalWrite(rx_pins::kSolSprayer,   LOW);
   digitalWrite(rx_pins::kSolAux,       LOW);
+}
+
+// Apply valve requests plus the automatic rules. Call every loop pass AFTER
+// serviceMotor(), so "moving" means a contactor is really energized right now.
+void driveSolenoids() {
+  // Every input here is already false while disarmed (applyCommand gates the
+  // requests, and the motor cannot run disarmed), so disarmed = all closed.
+  const bool moving = (g_motor.current != kDirStop);
+  const bool soap = g_wantSoap;
+  // Water flows on movement, on the Sprayer button, and whenever Soap is on
+  // (the injector needs flow).
+  const bool sprayer = g_wantSprayer || (kSprayerOnMovement && moving) ||
+                       (kSoapNeedsWaterFlow && soap);
+  const bool mainWater = g_wantMainWater || (kSprayerOpensMainWater && sprayer);
+
+  digitalWrite(rx_pins::kSolSoap,      soap       ? HIGH : LOW);
+  digitalWrite(rx_pins::kSolMainWater, mainWater  ? HIGH : LOW);
+  digitalWrite(rx_pins::kSolSprayer,   sprayer    ? HIGH : LOW);
+  digitalWrite(rx_pins::kSolAux,       LOW);
+
+  bitWrite(g_outputState, kOutSoap,      soap       ? 1 : 0);
+  bitWrite(g_outputState, kOutMainWater, mainWater  ? 1 : 0);
+  bitWrite(g_outputState, kOutSprayer,   sprayer    ? 1 : 0);
+  bitWrite(g_outputState, kOutAux,       0);
 }
 
 void enterSafeState() {
@@ -401,26 +450,24 @@ bool updateEot(EotChannel& ch, uint32_t now) {
 void applyCommand(const CommandPacket& cmd, bool blockForward,
                   bool blockReverse, bool motorHeartbeatOk) {
   // --- Solenoids ---
-  // Soap (joystick trigger or touchscreen), Main Water and Sprayer
-  // (touchscreen) each follow their button bit. The transmitter only sets a
-  // bit while the input is held and fresh, and this whole function only runs
-  // while the link is fresh, so a lost link or stale display closes the valve.
-  // Soap and Sprayer are independent of Main Water here; if the plumbing needs
-  // Main Water open for them to flow, add that rule here (CONFIG POINT).
-  // Aux has no control source yet and stays OFF.
-  const bool wSoap      = bitRead(cmd.buttons, kBtnSoap);
-  const bool wMainWater = bitRead(cmd.buttons, kBtnMainWater);
-  const bool wSprayer   = bitRead(cmd.buttons, kBtnSprayer);
-
-  digitalWrite(rx_pins::kSolSoap,      wSoap      ? HIGH : LOW);
-  digitalWrite(rx_pins::kSolMainWater, wMainWater ? HIGH : LOW);
-  digitalWrite(rx_pins::kSolSprayer,   wSprayer   ? HIGH : LOW);
-  digitalWrite(rx_pins::kSolAux,       LOW);
-
-  bitWrite(g_outputState, kOutSoap,      wSoap);
-  bitWrite(g_outputState, kOutMainWater, wMainWater);
-  bitWrite(g_outputState, kOutSprayer,   wSprayer);
-  bitWrite(g_outputState, kOutAux,       0);
+  // Solenoid REQUESTS are recorded here and applied by driveSolenoids() after
+  // serviceMotor(), so the sprayer can follow the real contactor state.
+  //   ALL water needs Arm (kWaterNeedsArm): disarmed = no valve open, no
+  //   pressure, whatever buttons are pressed.
+  //   Soap        : only while the trigger (or touchscreen Soap) is held. Its
+  //                 injector needs flow, so it also opens the water path.
+  //   Main Water  : touchscreen button, and automatically under the rules in
+  //                 driveSolenoids().
+  //   Sprayer     : plain-water spray. Touchscreen button, and automatically
+  //                 while driving (kSprayerOnMovement).
+  // The transmitter only sets a bit while the input is held and fresh, and this
+  // function only runs while the link is fresh, so a lost link or a stale
+  // display closes the valves. Aux has no control source and stays OFF.
+  const bool armed = bitRead(cmd.status, kTxArmed);
+  const bool waterOk = armed || !kWaterNeedsArm;
+  g_wantSoap      = waterOk && bitRead(cmd.buttons, kBtnSoap);
+  g_wantMainWater = waterOk && bitRead(cmd.buttons, kBtnMainWater);
+  g_wantSprayer   = waterOk && bitRead(cmd.buttons, kBtnSprayer);
 
   // --- Motor: digital stick directions select a direction contactor. ---
   // Motion rule: any UP => forward (contactor C), any DOWN => reverse
@@ -431,7 +478,6 @@ void applyCommand(const CommandPacket& cmd, bool blockForward,
   // EoT limits are DIRECTIONAL: a tripped FORWARD limit blocks only forward,
   // a tripped REVERSE limit blocks only reverse, so the operator can always
   // drive off a limit (see blockForward/blockReverse from the loop).
-  const bool armed = bitRead(cmd.status, kTxArmed);
   const bool up    = bitRead(cmd.dirs, kDirUp);
   const bool down  = bitRead(cmd.dirs, kDirDown);
 
@@ -628,6 +674,12 @@ void loop() {
   serviceMotor(now);
   // Report what the contactors are really doing, not just what was requested.
   bitWrite(g_outputState, kOutMotorActive, g_motor.current != kDirStop ? 1 : 0);
+
+  // --- Valves: requests + automatic rules (sprayer on movement). ---
+  // Runs every pass, after serviceMotor(). In the safe state the requests are
+  // cleared and the motor is stopped, so this keeps everything off. The motor
+  // stops on a stale heartbeat (150 ms), so movement-spray follows it.
+  driveSolenoids();
 
   // --- Periodic feedback to the transmitter. ---
   static uint32_t lastFb = 0;

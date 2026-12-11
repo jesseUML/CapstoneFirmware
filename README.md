@@ -151,11 +151,18 @@ These are intentionally marked `TODO`/`ASSUMPTION` in the code:
 - **EoT direction binding** — each limit blocks only its direction
   (`kEotLimits[]`). Default EoT1/EoT2 = forward, EoT3/EoT4 = reverse; verify the
   physical assignment on the bench and correct the table.
-- **Solenoid control sources** — Soap has a joystick input and a touchscreen
-  button. Main Water and Sprayer come from the touchscreen only. Aux has no
-  control source and stays OFF. The three are independent; if the plumbing needs
-  Main Water open for Soap or Sprayer, add that rule in the receiver's
-  `applyCommand()`. Decide whether they should also require Arm.
+- **Solenoid control sources** (receiver `driveSolenoids()`):
+  - All water needs Arm (`kWaterNeedsArm`): disarmed = every valve closed, no
+    pressure, whatever buttons are pressed.
+  - Plain-water spray (Sprayer) runs automatically while a motor contactor is
+    energized (`kSprayerOnMovement`), and from the touchscreen Sprayer button.
+    It follows the real motor state, so it stops with the motor.
+  - Soap: only while the trigger (or touchscreen Soap) is held. The soap
+    injector needs water flowing, so Soap also opens the Sprayer and Main Water
+    (`kSoapNeedsWaterFlow`). Soap never opens without water.
+  - Main Water opens whenever the Sprayer is on (`kSprayerOpensMainWater`), or
+    from its touchscreen button.
+  - Aux: no control source, stays OFF.
 - **EoT → LED labeling** — switch i → LED i placeholder, easy to reassign once
   enclosure labeling is final.
 
@@ -222,12 +229,14 @@ button:
   (the echoed command `seq` falls more than `kMaxAckLag` behind), not only when
   feedback stops. After a transmitter reboot the receiver accepts the new
   sequence numbers once its link has been silent for `kLinkTimeoutMs`.
-- Soap is allowed whether or not armed (arming only gates motion).
+- All water (Soap, Main Water, Sprayer) needs Arm; disarming closes every
+  valve. Driving sprays plain water; holding the trigger sprays water and soap.
 
 ## Touchscreen display link
 
 A touchscreen board (a Raspberry Pi, or another ESP32) connects to the transmitter over UART and
-can drive the same inputs as the joystick, plus Main Water and Sprayer. The
+can drive the same inputs as the joystick, plus Main Water and Sprayer (all water
+only while armed). The
 transmitter stays the only ESP-NOW link to the receiver.
 
 **Wiring** (3.3 V logic only, shared GND, TX crosses to RX): transmitter

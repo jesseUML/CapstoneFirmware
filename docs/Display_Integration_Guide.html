@@ -111,7 +111,8 @@ finally:
 <li>Your directions and the joystick's are OR-ed together. UP from one and DOWN from the other means stop.</li>
 <li><b>Arm</b>: a press (0 then 1) toggles armed on the remote. Hold it for at least one or two frames, then release. Holding it does nothing more. If your board starts up already sending Arm=1, it will not toggle.</li>
 <li>Driving requires the remote to be armed. The vehicle also applies a 250 ms start dwell, a 20 s maximum run, and end-of-travel limits. You do not need to implement these, but show them to the user.</li>
-<li>Soap, Main Water and Sprayer do <b>not</b> require Arm.</li>
+<li><b>All water needs Arm.</b> While disarmed, the vehicle ignores the Soap, Main Water and Sprayer bits and every valve stays closed.</li>
+<li>While armed and driving, the vehicle sprays <b>plain water</b> automatically (Sprayer and Main Water). While Soap is held, it sprays <b>water and soap</b> (Soap, Sprayer and Main Water all open, moving or not), because the soap injector needs water flowing. Your buttons are not the only source, so read the real valve state from the status.</li>
 <li>Aux valve: no control. Left-right: no function.</li>
 </ul>
 
@@ -123,7 +124,8 @@ finally:
 <tr><td>The user can <b>re-arm while a switch is still tripped</b> and drive away from the limit. The vehicle blocks only the direction that switch limits (switches 1 and 2 forward, 3 and 4 reverse).</td><td>Show which EoT switch (1 to 4) is tripped, for example "At forward limit. Drive away." Keep the Arm button usable. Show the blocked direction as unavailable, not both. The Motor Blocked output bit (bit 5) is set when a requested direction is being blocked.</td></tr>
 <tr><td>The remote's LEDs show link loss (all four blink) and tripped switches (steady). Your screen should show the same information.</td><td>Always show EoT bits 0 to 3 and Link OK.</td></tr>
 <tr><td>Pressing Arm with no link does nothing useful. The remote falls straight back to disarmed.</td><td>When Link OK is 0, show "No link to vehicle" and gray out motion and valve buttons.</td></tr><tr><td>Motion starts only after about 250 ms of the same direction, except the first move right after arming. It stops after 20 s of continuous running.</td><td>Tell the user to hold the direction and release it to restart. Do not add your own retry logic.</td></tr>
-<tr><td>Soap, Main Water and Sprayer open only while your frames keep asking for them. They close about a quarter of a second after your frames stop.</td><td>If you offer tap-on, tap-off buttons, show the real state from Output bits 0 to 2 of the status, not your own button state. A mismatch means the valve is not on.</td></tr>
+<tr><td>Your Soap, Main Water and Sprayer requests hold only while your frames keep asking for them. They drop about a quarter of a second after your frames stop. All of them are ignored while disarmed.</td><td>If you offer tap-on, tap-off buttons, show the real state from Output bits 0 to 2 of the status, not your own button state. Gray out all water buttons while Armed is 0.</td></tr>
+<tr><td>Driving turns on plain-water spray by itself, so Sprayer and Main Water can show "on" with no button pressed. Holding Soap turns on Soap plus the water path.</td><td>Show "Spraying water" (Sprayer bit only) or "Spraying soap" (Soap bit set) from the output bits. Do not treat it as a fault.</td></tr>
 <tr><td>Arming with a direction already held: the remote waits for the direction to be released before it forwards motion.</td><td>Do not show an error. Motion starts after the user releases and pushes again.</td></tr>
 <tr><td>The remote also reports Link OK = 0 if the vehicle stops accepting its commands (even if the vehicle still replies), for example after the remote reboots.</td><td>Treat it like any lost link.</td></tr>
 <tr><td>Link OK = 0 means EoT and output bytes are 0 and meaningless.</td><td>Do not display "all clear" when the link is lost.</td></tr>

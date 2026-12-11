@@ -19,8 +19,9 @@
 //   - Auto-disarms (and requires a fresh press to re-arm) on ANY safety
 //     condition: a NEW EoT trip (from receiver), link loss, boot, or an inactivity
 //     timeout (armed but no stick input for kArmInactivityMs).
-//   - Soap is allowed whether or not armed (it moves no one); arming only
-//     gates motion. CONFIG POINT if you want soap gated too.
+//   - Water (Soap, Main Water, Sprayer) is also gated by Arm, on the RECEIVER
+//     (kWaterNeedsArm): disarmed = no valve opens. Button bits are still sent
+//     while disarmed; the receiver ignores them.
 //
 // TOUCHSCREEN (UART2, see DISPLAY LINK)
 //   A touchscreen board can drive the same inputs as the joystick (forward /
