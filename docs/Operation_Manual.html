@@ -174,7 +174,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <h2 id="s8">8. Troubleshooting</h2>
 <table>
 <tr><th>Problem</th><th>Check</th></tr>
-<tr><td>Will not arm (all four LEDs blink)</td><td>Vehicle controller powered? Remote in range? Both on wireless channel 1 (default)?</td></tr>
+<tr><td>Will not arm (all four LEDs blink)</td><td>Vehicle controller powered? Remote in range? Both on wireless channel 1 (default)? If either board was replaced, its address must be updated in the firmware (the remote and vehicle only talk to each other's pinned addresses; see section 9).</td></tr>
 <tr><td>Disarms right after driving starts</td><td>An end-of-travel switch just tripped or the link dropped. Look at the LEDs, press Arm and drive away from the limit.</td></tr>
 <tr><td>Arms but will not drive</td><td>E-stop pressed? Motor power on? You need to hold the stick 0.25 s after the first move.</td></tr>
 <tr><td>Motor stops mid-run</td><td>20 s run limit, link drop, or an end-of-travel switch opened. Check wiring.</td></tr>
@@ -205,6 +205,8 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Time on each side</td><td>5 s</td><td><code>kOscillateDwellMs</code>, Receiver.ino</td></tr>
 <tr><td>Water off before the side relay moves</td><td>100 ms</td><td><code>kSideSettleMs</code>, Receiver.ino</td></tr>
 <tr><td>Water stays off after the side relay moves</td><td>50 ms</td><td><code>kSideRelayMs</code>, Receiver.ino</td></tr>
+<tr><td>Vehicle controller address (set in the remote)</td><td><code>ac:27:6e:bb:d7:e4</code></td><td><code>g_rxMac</code>, Transmitter.ino</td></tr>
+<tr><td>Remote address (set in the vehicle controller)</td><td><code>20:50:0d:59:d6:28</code></td><td><code>g_txMac</code>, Receiver.ino</td></tr>
 <tr><td>EoT to direction map</td><td>1, 2 forward; 3, 4 reverse</td><td><code>kEotLimits[]</code>, BoardPins.h</td></tr>
 </table>
 

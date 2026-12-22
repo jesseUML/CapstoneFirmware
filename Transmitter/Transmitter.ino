@@ -67,9 +67,12 @@ using namespace capstone;
 // Link configuration
 // ---------------------------------------------------------------------------
 
-// TODO(hardware): set to the receiver's STA MAC. Broadcast is used until a
-// unicast MAC is configured so bring-up works before MACs are known.
-static uint8_t g_rxMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+// Receiver (Waveshare ESP32-S3-Relay-6CH) STA MAC: ac:27:6e:bb:d7:e4.
+// Commands go to this address only. If the receiver board is ever replaced,
+// update this (the receiver prints its MAC on boot: "[rx] STA MAC: ...").
+// For bring-up with an unknown board, use {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF}
+// (broadcast) instead; broadcast frames get no delivery acknowledgement.
+static uint8_t g_rxMac[6] = {0xAC, 0x27, 0x6E, 0xBB, 0xD7, 0xE4};
 
 static const uint8_t  kEspNowChannel   = 1;   // must match receiver
 static const uint32_t kSendIntervalMs  = 50;  // 20 Hz command cadence
@@ -373,7 +376,7 @@ void setup() {
   // Touchscreen UART (UART2). Serial stays on USB for logging.
   Serial2.begin(kDisplayBaud, SERIAL_8N1, tx_pins::kDisplayRx, tx_pins::kDisplayTx);
 
-  // Register the receiver peer (broadcast until a real MAC is set).
+  // Register the receiver peer (unicast to g_rxMac).
   esp_now_peer_info_t peer{};
   for (int i = 0; i < 6; ++i) peer.peer_addr[i] = g_rxMac[i];
   peer.channel = kEspNowChannel;

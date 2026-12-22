@@ -187,9 +187,14 @@ Hardware safety layers (outside firmware):
 
 These are intentionally marked `TODO`/`ASSUMPTION` in the code:
 
-- **Peer MACs** — set `g_rxMac` (transmitter) and `g_txMac` (receiver) to the
-  real STA MACs. Until then the TX broadcasts and the RX latches the first
-  valid sender.
+- **Peer MACs** — both ends are pinned. `g_rxMac` in `Transmitter.ino` is the
+  receiver's STA MAC (`ac:27:6e:bb:d7:e4`), and `g_txMac` in `Receiver.ino` is
+  the transmitter's (`20:50:0d:59:d6:28`). The receiver ignores commands from any
+  other address and sends feedback only to the transmitter. If either board is
+  replaced, read its MAC from the serial output at boot (`[rx] STA MAC: ...` or
+  `[tx] STA MAC: ...`) and update the matching constant. Pinning by MAC stops
+  stray senders but is not authentication (MACs can be spoofed); ESP-NOW
+  encryption is still a future item.
 - **Motor direction relays** — relays CH1/CH2 (GPIO1/GPIO2) switch the coils of
   K1 and K2 for the winch/drive motor. They are mutually exclusive; the
   receiver interlocks them in software and enforces a dead-time

@@ -62,11 +62,13 @@ using namespace capstone;
 // Link configuration
 // ---------------------------------------------------------------------------
 
-// TODO(hardware): set this to the transmitter's STA MAC address. Until then
-// the receiver accepts a command from any peer and latches onto the first
-// sender (see onCommandReceived). Pin this down before deployment.
-static uint8_t g_txMac[6] = {0, 0, 0, 0, 0, 0};
-static bool    g_txMacKnown = false;
+// Transmitter (ELEGOO ESP-32 kit) STA MAC: 20:50:0d:59:d6:28. Commands from any
+// other sender are ignored (see onCommandReceived), and feedback goes only to
+// this address. If the remote is ever replaced, update this: the transmitter
+// prints its MAC on boot ("[tx] STA MAC: ..."). To accept the first valid
+// sender instead (bring-up only), set it to zeros and g_txMacKnown to false.
+static uint8_t g_txMac[6] = {0x20, 0x50, 0x0D, 0x59, 0xD6, 0x28};
+static bool    g_txMacKnown = true;
 
 // ESP-NOW must use the same Wi-Fi channel on both ends.
 static const uint8_t kEspNowChannel = 1;

@@ -14,7 +14,7 @@ means "changed in source and checked by reading".
 | 6 | Arming with a direction held starts the winch | Fixed. `g_needRelease` holds motion off until all directions are released once. |
 | 7 | Receiver treats first `armed=1` after boot or stale as a fresh arm | Fixed. `enterSafeState()` sets `g_prevArmed = true` and clears the dwell waiver. |
 | 8 | Armed state hidden while an EoT is tripped | Fixed. Tripped LEDs flash (2 Hz) when armed, steady when disarmed. |
-| 9 | Unauthenticated first-sender latching, no encryption | Not fixed. Needs the real MACs and an ESP-NOW key. Hard gate before deployment. |
+| 9 | Unauthenticated first-sender latching, no encryption | Partly fixed. Both MACs are now pinned (transmitter 20:50:0d:59:d6:28, receiver ac:27:6e:bb:d7:e4), so the receiver ignores other senders. MACs can be spoofed, so this is not authentication. ESP-NOW encryption is still open. |
 | 10 | No maximum on-time for valves | Not fixed. Needs a decision (default time, or gate behind Arm). |
 | 11 | Python: stale inputs after a UI stall | Fixed. Inputs are cleared on timeout; new atomic `update()`. |
 | 12 | Python: UP and DOWN both set | Fixed. Both bits are dropped. |
