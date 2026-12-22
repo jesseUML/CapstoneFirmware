@@ -7,7 +7,8 @@
 // INPUT MODEL (digital)
 //   Stick: 4 switches U/D/L/R; diagonals are two adjacent switches.
 //     Motion rule (applied on the receiver): any UP = forward, any DOWN =
-//     reverse, both/neither = stop. LEFT/RIGHT are read but unused for now.
+//     reverse, both/neither = stop. LEFT/RIGHT are read but unused. The spray
+//     side is not chosen from the remote: the receiver alternates it itself.
 //   Top trigger -> Soap solenoid.
 //   Top button  -> Arm (latching toggle, see ARM MODEL).
 //
@@ -120,6 +121,7 @@ static uint8_t  g_prevEot = 0;         // EoT bits seen on the previous pass
 // until every direction input has been released once, so arming never starts
 // the winch by itself.
 static bool     g_needRelease = false;
+
 // Only UP and DOWN move the vehicle; LEFT/RIGHT held at arm time are harmless.
 static const uint8_t kMotionDirMask = (1U << kDirUp) | (1U << kDirDown);
 static uint32_t g_lastActivityMs = 0;  // last time a stick direction was active
@@ -403,6 +405,7 @@ void loop() {
   }
   dirs |= dispDirs;  // UP+DOWN from any combination => receiver stops
   const bool anyDir = (dirs != 0);
+
   const bool soap = updateInput(g_soap, now) || bitRead(dispButtons, kBtnSoap);
   const bool mainWater = bitRead(dispButtons, kBtnMainWater);
   const bool sprayer   = bitRead(dispButtons, kBtnSprayer);

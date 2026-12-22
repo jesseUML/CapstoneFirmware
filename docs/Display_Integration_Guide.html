@@ -21,7 +21,7 @@
 <div class="small">How to connect a touchscreen board to the Capstone remote &middot; revision 1 &middot; 2026-12-08 &middot; Protocol v3<br>
 Draft: the firmware and the Python module described here have not been compiled, run or bench-tested at the time of writing.</div>
 
-<div class="warn"><b>Read this first.</b> Your board can start the winch motor and open water valves. Follow the heartbeat rules in section 4 exactly. Test with the winch contactors disconnected and the valves unplugged until everything has been verified on the bench.</div>
+<div class="warn"><b>Read this first.</b> Your board can start the winch motor and open water valves. Follow the heartbeat rules in section 4 exactly. Test with the winch motor disconnected and the valves unplugged until everything has been verified on the bench.</div>
 
 <h2>Quick checklist (Raspberry Pi)</h2>
 <ol>
@@ -32,7 +32,7 @@ Draft: the firmware and the Python module described here have not been compiled,
 <li><b>Install</b> <code>python3-serial</code>, copy <code>docs/pi/capstone_display.py</code>, run <code>--selftest</code>. Every line must say PASS.</li>
 <li><b>Call <code>link.update(dirs, buttons)</code> on every pass of your UI loop</b> (at least every 100 ms), even when nothing is held. If your UI freezes, the module sends zeros, forgets the old inputs, and everything turns off.</li>
 <li><b>Show</b> EoT switch state, armed, and link state from the status (see section 4).</li>
-<li><b>Test</b> with the winch contactors and valves disconnected (section 7).</li>
+<li><b>Test</b> with the winch motor and valves disconnected (section 7).</li>
 </ol>
 
 <h2>1. What you are building</h2>
@@ -54,9 +54,9 @@ Draft: the firmware and the Python module described here have not been compiled,
 <li>TX goes to RX on the other board. Do not connect TX to TX.</li>
 <li><b>3.3 V logic only.</b> The Pi header is not 5 V tolerant. Never connect 5 V to a GPIO pin.</li>
 <li>Do <b>not</b> connect the Pi's 5 V pin to the remote's 5 V rail. Power the Pi from its own supply (a Pi can draw several amps). Only the grounds are shared.</li>
-<li>Put about 330 &Omega; in series on each signal wire. The vehicle's contactors are electrically noisy.</li>
+<li>Put about 330 &Omega; in series on each signal wire. The vehicle's relays and motor are electrically noisy.</li>
 <li>Add a 10 k&Omega; pull-up resistor from the remote's GPIO16 (its RX2 pin) to 3.3 V, so the line does not float when your board is off or unplugged.</li>
-<li>Keep the cable short. Do not run it alongside motor or contactor wiring.</li>
+<li>Keep the cable short. Do not run it alongside motor or relay wiring.</li>
 <li>Serial settings: <b>115200 baud, 8 data bits, no parity, 1 stop bit</b>.</li>
 </ul>
 <div class="note"><b>Alternative: USB-serial adapter.</b> A 3.3 V USB-to-serial adapter (CP2102 or FTDI type) plugged into the Pi, wired to the same two remote pins and GND, shows up as <code>/dev/ttyUSB0</code>. It avoids the Pi serial-port setup below and works the same on every model. Make sure it is set to 3.3 V, not 5 V.</div>
@@ -113,7 +113,7 @@ finally:
 <li>Driving requires the remote to be armed. The vehicle also applies a 250 ms start dwell, a 20 s maximum run, and end-of-travel limits. You do not need to implement these, but show them to the user.</li>
 <li><b>All water needs Arm.</b> While disarmed, the vehicle ignores the Soap, Main Water and Sprayer bits and every valve stays closed.</li>
 <li>While armed and driving, the vehicle sprays <b>plain water</b> automatically (Sprayer and Main Water). While Soap is held, it sprays <b>water and soap</b> (Soap, Sprayer and Main Water all open, moving or not), because the soap injector needs water flowing. Your buttons are not the only source, so read the real valve state from the status.</li>
-<li>Aux valve: no control. Left-right: no function.</li>
+<li>Left and Right: no function. <b>Nothing on your screen chooses the spray side.</b> The vehicle alternates the side bank itself (see below) and reports it in the status.</li>
 </ul>
 
 <h3>Remote behaviors your screen must handle</h3>
@@ -126,6 +126,7 @@ finally:
 <tr><td>Pressing Arm with no link does nothing useful. The remote falls straight back to disarmed.</td><td>When Link OK is 0, show "No link to vehicle" and gray out motion and valve buttons.</td></tr><tr><td>Motion starts only after about 250 ms of the same direction, except the first move right after arming. It stops after 20 s of continuous running.</td><td>Tell the user to hold the direction and release it to restart. Do not add your own retry logic.</td></tr>
 <tr><td>Your Soap, Main Water and Sprayer requests hold only while your frames keep asking for them. They drop about a quarter of a second after your frames stop. All of them are ignored while disarmed.</td><td>If you offer tap-on, tap-off buttons, show the real state from Output bits 0 to 2 of the status, not your own button state. Gray out all water buttons while Armed is 0.</td></tr>
 <tr><td>Driving turns on plain-water spray by itself, so Sprayer and Main Water can show "on" with no button pressed. Holding Soap turns on Soap plus the water path.</td><td>Show "Spraying water" (Sprayer bit only) or "Spraying soap" (Soap bit set) from the output bits. Do not treat it as a fault.</td></tr>
+<tr><td><b>The spray side swaps every 5 seconds while water flows</b>: left/front bank, then right/back bank, and so on. Each swap interrupts the water for about 0.15 s. When the water stops, the side holds and the next spray starts on that side.</td><td>Show the current side from output bit 3 (1 = right/back, 0 = left/front). Do not treat the brief pause or the changing bit as a fault, and do not offer a side control.</td></tr>
 <tr><td>Arming with a direction already held: the remote waits for the direction to be released before it forwards motion.</td><td>Do not show an error. Motion starts after the user releases and pushes again.</td></tr>
 <tr><td>The remote also reports Link OK = 0 if the vehicle stops accepting its commands (even if the vehicle still replies), for example after the remote reboots.</td><td>Treat it like any lost link.</td></tr>
 <tr><td>Link OK = 0 means EoT and output bytes are 0 and meaningless.</td><td>Do not display "all clear" when the link is lost.</td></tr>
@@ -155,7 +156,7 @@ finally:
 <table>
 <tr><th>Body byte</th><th>Field</th><th>Bits</th></tr>
 <tr><td>0</td><td><code>eot_state</code></td><td>bit0 to bit3 = end-of-travel switch 1 to 4. 1 means tripped, open or its wire is broken.</td></tr>
-<tr><td>1</td><td><code>output_state</code></td><td>bit0 Main Water, bit1 Soap, bit2 Sprayer, bit3 Aux, bit4 Motor running, bit5 Motor blocked by a limit</td></tr>
+<tr><td>1</td><td><code>output_state</code></td><td>bit0 Main Water (relay CH3 on), bit1 Soap (CH5), bit2 Sprayer (CH6), bit3 Side (CH4 on = right/back bank, off = left/front; changes every 5 s while water flows), bit4 Motor running, bit5 Motor blocked by a limit</td></tr>
 <tr><td>2</td><td><code>status</code></td><td>bit0 Armed, bit1 Link OK (vehicle feedback is fresh)</td></tr>
 </table>
 <p>When Link OK is 0, the EoT and output bytes are sent as 0 and mean "unknown". Show a "link lost" state and nothing else.</p>
@@ -177,14 +178,15 @@ CRC-16/CCITT-FALSE check: the ASCII text "123456789" gives 0x29B1</pre>
 <p>See "Using the Python module" in section 3 for a complete usage example, and <code>docs/pi/capstone_display.py</code> for the implementation. It sends a frame every 50 ms with a new <code>seq</code>, reads and checks status frames, and zeros all inputs if the UI stops calling <code>update()</code>. If the serial thread ever dies it stores the reason in <code>link.error</code>. Check it in your loop and show "link to remote failed". The remote then ignores the display within 150 ms. It has not been run on hardware. Run its self-test first.</p>
 <h2>7. Bench test plan</h2>
 <ol>
-<li>Disconnect the winch contactors and valves. Power the remote and the vehicle controller. Run <code>python3 capstone_display.py --selftest</code> on the Pi.</li>
+<li>Disconnect the winch motor and valves. Power the remote and the vehicle controller. Run <code>python3 capstone_display.py --selftest</code> on the Pi.</li>
 <li>Connect only GND first, then the two signal wires.</li>
 <li>Print each status the module returns. With the remote powered and the vehicle off, you should see Link OK = 0. With both on, Link OK = 1.</li>
 <li>Send your frames with all buttons at 0. Confirm nothing activates.</li>
-<li>Soap: set the bit. The vehicle's Soap relay clicks. Clear the bit. It releases within about 0.15 to 0.3 s.</li>
+<li>Arm first (all water is ignored while disarmed). Soap: set the bit. The Soap relay (CH5) clicks, and so do the Sprayer (CH6) and Main Water (CH3) relays, because soap needs water flowing. Clear the bit. They release within about 0.2 to 0.3 s.</li>
+<li>Side swap: with Soap or the Sprayer held, watch the relays. About every 5 seconds CH3 should drop out, CH4 should change state with nothing else switching, and CH3 should come back about 150 ms later. The status side bit should flip. CH4 must never change while CH3 is on.</li>
 <li>Heartbeat: set the Soap bit, then stop sending frames (or unplug TX). Also test a frozen UI: stop calling <code>update()</code> while the sender keeps running. The relay must release in about 0.15 to 0.3 s. Repeat with a frame that keeps the same <code>seq</code>.</li>
 <li>Arm: press Arm on the screen. The status must show Armed = 1. Press again, Armed = 0.</li>
-<li>Motion (only with contactors disconnected, watching relay clicks or LEDs): arm, hold Up. Expect relay CH5 or CH6 after a quarter second. Hold Up and Down together, nothing moves.</li>
+<li>Motion (only with the motor disconnected, watching relay clicks or LEDs): arm, hold Up. Expect relay CH1 (forward) after a quarter second, and the Sprayer and Main Water relays (CH6, CH3) with it. Hold Down: CH2 (reverse). Hold Up and Down together, nothing moves.</li>
 <li>Cross-source: hold Up on the screen and Down on the joystick. Nothing moves.</li>
 <li>Only reconnect real loads after the vehicle owner signs off.</li>
 </ol>

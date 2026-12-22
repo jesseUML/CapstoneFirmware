@@ -99,10 +99,11 @@ enum EotBit : uint8_t {
 
 // Receiver output status bits for FeedbackPacket.output_state.
 enum OutputBit : uint8_t {
-  kOutMainWater = 0,  // Solenoid 1, relay CH1 — main supply valve
-  kOutSoap      = 1,  // Solenoid 2, relay CH2
-  kOutSprayer   = 2,  // Solenoid 3, relay CH3
-  kOutAux       = 3,  // Solenoid 4, relay CH4
+  kOutMainWater = 0,  // relay CH3 energized: main water + the selected side bank
+  kOutSoap      = 1,  // relay CH5 energized: soap bank
+  kOutSprayer   = 2,  // relay CH6 energized: sprayer bank
+  kOutSideRight = 3,  // relay CH4 energized: right/back bank selected (0 = left/front).
+                      // The receiver alternates this itself while water flows.
   kOutMotorActive = 4, // motor currently being driven
   kOutMotorInhibited = 5, // requested motion blocked (EoT limit or stale heartbeat)
 };

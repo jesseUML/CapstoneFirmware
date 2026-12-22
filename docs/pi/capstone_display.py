@@ -37,7 +37,10 @@ BTN_SOAP, BTN_ARM, BTN_MAIN_WATER, BTN_SPRAYER = 1 << 0, 1 << 1, 1 << 2, 1 << 3
 ST_ARMED, ST_LINK_OK = 1 << 0, 1 << 1
 # EoT bits: 1 << 0 .. 1 << 3 = switch 1..4 (set = tripped)
 # output bits
-OUT_MAIN_WATER, OUT_SOAP, OUT_SPRAYER, OUT_AUX = 1 << 0, 1 << 1, 1 << 2, 1 << 3
+OUT_MAIN_WATER, OUT_SOAP, OUT_SPRAYER, OUT_SIDE_RIGHT = 1 << 0, 1 << 1, 1 << 2, 1 << 3
+# OUT_SIDE_RIGHT set = right/back bank selected, clear = left/front bank. This is
+# status only: the vehicle alternates the sides itself while water flows, and
+# nothing on the display chooses the side.
 OUT_MOTOR_ACTIVE, OUT_MOTOR_INHIBITED = 1 << 4, 1 << 5
 
 SEND_INTERVAL_S = 0.050   # 20 Hz. The remote needs a NEW frame within 150 ms.

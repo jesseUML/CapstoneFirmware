@@ -15,36 +15,80 @@
   .small { font-size: 9pt; color: #333; }
   code { font-family: Consolas, monospace; font-size: 9.5pt; }
   .cover { margin-bottom: 10pt; }
+  /* Page number at the bottom of every printed page (Chromium/Edge 131+).
+     In the print dialog, turn OFF "Headers and footers" so the browser's own
+     URL/date footer does not print over it. */
+  @page { @bottom-center { content: "Page " counter(page) " of " counter(pages); font-family: Segoe UI, Arial, sans-serif; font-size: 9pt; color: #444; } }
+  .toc { margin: 10pt 0 14pt; page-break-inside: avoid; }
+  .toc-title { margin: 4pt 0 6pt; }
+  .toc-table { border: none; width: 100%; }
+  .toc-table td { border: none; padding: 2pt 0; }
+  .toc-table td.n { width: 24pt; font-weight: 600; }
+  .toc-table td.pg { width: 40pt; text-align: right; }
+  .toc-table tr.sub td { font-size: 9.5pt; padding-left: 14pt; }
+  .toc-table tr td:nth-child(2) { border-bottom: 1px dotted #999; }
+  .toc a { color: #111; text-decoration: none; }
+  /* Start the main text on a fresh page after the cover and contents. */
+  #s1 { page-break-before: always; }
+  /* Print: plain black links, keep headings with their first lines. */
+  @media print {
+    a { color: inherit; text-decoration: none; }
+    h2, h3 { page-break-after: avoid; }
+    p, li { orphans: 3; widows: 3; }
+  }
 </style></head><body>
 
 <div class="cover">
 <h1>Car Wash Remote Control<br>Operation Manual</h1>
-<div class="small">Capstone firmware, document revision 1 &middot; 2026-12-08 &middot; Applies to firmware protocol v3<br>
+<div class="small">Capstone firmware, document revision 2 &middot; 2026-12-08 &middot; Applies to firmware protocol v3<br>
 Draft: the firmware described here has not been compiled or bench-tested at the time of writing. See section 10.</div>
 </div>
 
 <div class="warn"><b>Safety first.</b> This machine moves a heavy winch and sprays water. Keep people clear of the vehicle, the winch cable and the spray area before you arm the remote. Know where the <b>external E-stop</b> is and test it before every session. The E-stop is the only control that works if the electronics fail.</div>
 
-<h2>1. What the system is</h2>
+<!-- TABLE OF CONTENTS. Page numbers must be filled in from Edge print preview
+     (Ctrl+P): find the page each section heading starts on and replace the
+     "#" in that row. Re-check them after any edit to the manual. -->
+<nav class="toc">
+<h2 class="toc-title">Contents</h2>
+<table class="toc-table">
+<tr><td class="n">1.</td><td><a href="#s1">What the system is</a></td><td class="pg">#</td></tr>
+<tr><td class="n">2.</td><td><a href="#s2">Before you start (every session)</a></td><td class="pg">#</td></tr>
+<tr><td class="n">3.</td><td><a href="#s3">Remote controls</a></td><td class="pg">#</td></tr>
+<tr class="sub"><td></td><td><a href="#s3-leds">Indicator LEDs</a></td><td class="pg">#</td></tr>
+<tr><td class="n">4.</td><td><a href="#s4">Driving</a></td><td class="pg">#</td></tr>
+<tr class="sub"><td></td><td><a href="#s4-limits">Automatic limits you will notice</a></td><td class="pg">#</td></tr>
+<tr><td class="n">5.</td><td><a href="#s5">Water: Soap, Main Water, Sprayer</a></td><td class="pg">#</td></tr>
+<tr class="sub"><td></td><td><a href="#s5-sides">Spray sides swap by themselves</a></td><td class="pg">#</td></tr>
+<tr><td class="n">6.</td><td><a href="#s6">End-of-travel switches</a></td><td class="pg">#</td></tr>
+<tr><td class="n">7.</td><td><a href="#s7">Shutting down</a></td><td class="pg">#</td></tr>
+<tr><td class="n">8.</td><td><a href="#s8">Troubleshooting</a></td><td class="pg">#</td></tr>
+<tr><td class="n">9.</td><td><a href="#s9">Settings (for the maintainer)</a></td><td class="pg">#</td></tr>
+<tr><td class="n">10.</td><td><a href="#s10">Not yet verified</a></td><td class="pg">#</td></tr>
+<tr><td class="n">11.</td><td><a href="#s11">AI assistance and sources</a></td><td class="pg">#</td></tr>
+</table>
+</nav>
+
+<h2 id="s1">1. What the system is</h2>
 <p>The system has three parts that talk wirelessly or over a short wire:</p>
 <table>
 <tr><th>Part</th><th>What it does</th></tr>
 <tr><td><b>Remote</b> (handheld)</td><td>Joystick with four direction switches, a top trigger (Soap), a top button (Arm), four indicator LEDs. Sends commands to the vehicle about 20 times per second.</td></tr>
-<tr><td><b>Touchscreen</b> (attached to the remote)</td><td>Can do everything the joystick does, plus Main Water and Sprayer. Wired to the remote by a short cable.</td></tr>
-<tr><td><b>Vehicle controller</b> (Waveshare 6-relay board)</td><td>Switches four water valves and two motor direction contactors. Reads four end-of-travel switches and reports them back to the remote.</td></tr>
+<tr><td><b>Touchscreen</b> (attached to the remote)</td><td>Can do everything the joystick does, plus Main Water and Sprayer buttons. Wired to the remote by a short cable.</td></tr>
+<tr><td><b>Vehicle controller</b> (Waveshare 6-relay board)</td><td>Switches the water valves (main water, soap, sprayer and the left/right side banks) and the two winch motor relays (forward and reverse). Swaps the spray side by itself. Reads four end-of-travel switches and reports them back to the remote.</td></tr>
 </table>
 
-<h2>2. Before you start (every session)</h2>
+<h2 id="s2">2. Before you start (every session)</h2>
 <ol>
 <li>Clear the area. No people, pets or loose items near the vehicle, cable or spray path.</li>
-<li>Check the <b>external E-stop</b>: press it, confirm power to the motor contactors is cut, then reset it.</li>
+<li>Check the <b>external E-stop</b>: press it, confirm power to the winch motor is cut, then reset it.</li>
 <li>Check the four end-of-travel switches and wiring for damage. A broken wire reads as "end of travel" and will stop the motor. That is intended.</li>
 <li>Check the water supply, hoses and fittings for leaks.</li>
 <li>Check the remote battery or power source. The remote has no battery meter. If the remote behaves oddly, replace or recharge the battery first.</li>
 <li>Power the vehicle controller (7-36 V supply or USB-C), then power the remote.</li>
 </ol>
 
-<h2>3. Remote controls</h2>
+<h2 id="s3">3. Remote controls</h2>
 <table>
 <tr><th>Control</th><th>Function</th></tr>
 <tr><td>Joystick UP (or any upward diagonal)</td><td>Drive forward</td></tr>
@@ -57,7 +101,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 </table>
 <p>UP and DOWN at the same time (from the joystick, the touchscreen, or one of each) means <b>stop</b>.</p>
 
-<h3>Indicator LEDs</h3>
+<h3 id="s3-leds">Indicator LEDs</h3>
 <table>
 <tr><th>What you see</th><th>Meaning</th></tr>
 <tr><td>All four LEDs blink together</td><td>No link to the vehicle controller. Check that it is powered and in range. The remote disarms itself and cannot arm.</td></tr>
@@ -68,7 +112,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>LED 4 fast blink, nothing works</td><td>Wireless failed to start on the remote. Power-cycle it.</td></tr>
 </table>
 <p class="small">If the link is lost and a switch is tripped, the link-lost blink takes priority.</p>
-<h2>4. Driving</h2>
+<h2 id="s4">4. Driving</h2>
 <ol>
 <li>Make sure the vehicle controller is powered and in range. The remote cannot stay armed without a live link.</li>
 <li>Press <b>Arm</b> (joystick button or touchscreen). LED 1 stops blinking. If all four LEDs are blinking, there is no link and the remote will not arm.</li>
@@ -77,7 +121,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <li>Press Arm again to disarm when you are finished.</li>
 </ol>
 
-<h3>Automatic limits you will notice</h3>
+<h3 id="s4-limits">Automatic limits you will notice</h3>
 <table>
 <tr><th>Behavior</th><th>Why</th></tr>
 <tr><td>Motor stops about 0.15 s after the remote goes quiet</td><td>Motion heartbeat. Bounds how far the vehicle coasts if the link drops.</td></tr>
@@ -88,10 +132,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Remote disarms when an end-of-travel switch newly trips, or when the link is lost</td><td>Safety disarm. Press Arm again once the cause is clear. You can re-arm while a switch is still tripped (see section 6).</td></tr>
 </table>
 
-<h2>5. Water: Soap, Main Water, Sprayer</h2>
-<ul>
-<table>
-<tr><th>Valve</th><th>How it turns on</th><th>Needs Arm?</th></tr>
+<h2 id="s5">5. Water: Soap, Main Water, Sprayer</h2>
 <div class="warn"><b>No water unless armed.</b> While the remote is disarmed, every valve stays closed and nothing is under pressure, whatever buttons are pressed.</div>
 <table>
 <tr><th>What you do (while armed)</th><th>What sprays</th></tr>
@@ -108,12 +149,21 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <li>Each input only works while it is held (or while the touchscreen button is showing "on"). The touchscreen must keep refreshing at least every 0.15 s. If it freezes, crashes or is unplugged, its valves close within about a quarter of a second. If the wireless link drops, everything closes within 0.3 s.</li>
 </ul>
 
-<h2>6. End-of-travel switches</h2>
+<h3 id="s5-sides">Spray sides swap by themselves</h3>
+<p>The side spray valves are in two banks, left/front and right/back. Only <b>one side is open at a time</b>, and while water is flowing the vehicle <b>swaps sides every 5 seconds</b>: left/front, then right/back, and so on. Half the side valves open at once gives higher pressure at the nozzles and a lower electrical draw.</p>
+<ul>
+<li>You do not choose the side. There is no control for it on the remote or the touchscreen. The joystick LEFT and RIGHT do nothing.</li>
+<li>The swap is automatic. At each swap the water stops for a moment (about 0.15 s), the side relay changes with no current on it, and the water comes back on the other side. The brief pause is normal.</li>
+<li>When the water stops, the side holds. The next spray starts on the same side, then swaps 5 seconds later.</li>
+<li>The touchscreen shows which side is currently open.</li>
+</ul>
+
+<h2 id="s6">6. End-of-travel switches</h2>
 <p>Four normally-closed switches report the vehicle's limits. An <b>open</b> switch means end of travel <b>or</b> a broken wire or unplugged connector. All of these stop the motor. Switches 1 and 2 limit <b>forward</b>; switches 3 and 4 limit <b>reverse</b>. This mapping is a default and must be checked on the bench (section 10).</p>
 <p><b>Stopping at a limit.</b> When a switch newly trips, the motor stops and the remote disarms. Press Arm again, then drive <b>away</b> from the limit (switches 1 and 2 block forward only, switches 3 and 4 block reverse only). Driving further into the limit is blocked. The first move after arming starts immediately. A tripped switch stays on the LEDs (steady when disarmed, flashing when armed) until it closes again. If a direction is held while you press Arm, release it and push again.</p>
 <p>If switches limiting both directions are tripped, or a wire is broken on the side you need, the vehicle cannot be driven with the remote. Free it by hand following your site procedure.</p>
 
-<h2>7. Shutting down</h2>
+<h2 id="s7">7. Shutting down</h2>
 <ol>
 <li>Release all controls, press Arm to disarm.</li>
 <li>Close the water supply.</li>
@@ -121,22 +171,23 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <li>Leave the external E-stop pressed while the vehicle is stored or serviced.</li>
 </ol>
 
-<h2>8. Troubleshooting</h2>
+<h2 id="s8">8. Troubleshooting</h2>
 <table>
 <tr><th>Problem</th><th>Check</th></tr>
 <tr><td>Will not arm (all four LEDs blink)</td><td>Vehicle controller powered? Remote in range? Both on wireless channel 1 (default)?</td></tr>
 <tr><td>Disarms right after driving starts</td><td>An end-of-travel switch just tripped or the link dropped. Look at the LEDs, press Arm and drive away from the limit.</td></tr>
-<tr><td>Arms but will not drive</td><td>E-stop pressed? Contactor power on? You need to hold the stick 0.25 s after the first move.</td></tr>
+<tr><td>Arms but will not drive</td><td>E-stop pressed? Motor power on? You need to hold the stick 0.25 s after the first move.</td></tr>
 <tr><td>Motor stops mid-run</td><td>20 s run limit, link drop, or an end-of-travel switch opened. Check wiring.</td></tr>
-<tr><td>Drives the wrong way</td><td>Direction mapping is a configuration point. Tell the maintainer. Do not rewire the contactors yourself.</td></tr>
+<tr><td>Drives the wrong way</td><td>Direction mapping is a configuration point. Tell the maintainer. Do not rewire the motor relays yourself.</td></tr>
 <tr><td>No water at all</td><td>Is the remote armed? No water flows while disarmed. Then check the water supply, relay and valve wiring.</td></tr>
 <tr><td>Plain water but no soap</td><td>Hold the trigger; soap only runs while it is held. If water flows but no soap comes out, check the soap supply and the injector.</td></tr>
 <tr><td>Water sprays when it should not</td><td>Driving always sprays plain water. If water flows while disarmed or stopped with nothing held, press the E-stop, close the supply and report it.</td></tr>
+<tr><td>Water pauses for a moment every 5 seconds</td><td>Normal. The sides are swapping. If the pause is long, or water only ever sprays on one side, tell the maintainer: check the side relay (CH4) and the side valve wiring.</td></tr>
 <tr><td>Valve stays open</td><td>Press the E-stop and close the water supply. Report it. This is a fault.</td></tr>
 <tr><td>Touchscreen does nothing</td><td>Check the cable (3 wires). The joystick still works without it.</td></tr>
 </table>
 
-<h2>9. Settings (for the maintainer)</h2>
+<h2 id="s9">9. Settings (for the maintainer)</h2>
 <table>
 <tr><th>Setting</th><th>Default</th><th>Where</th></tr>
 <tr><td>Motor start dwell</td><td>250 ms</td><td><code>kMotorStartDwellMs</code>, Receiver.ino</td></tr>
@@ -150,21 +201,27 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Plain-water spray while driving</td><td>On</td><td><code>kSprayerOnMovement</code>, Receiver.ino</td></tr>
 <tr><td>Soap forces water flow (injector)</td><td>On</td><td><code>kSoapNeedsWaterFlow</code>, Receiver.ino</td></tr>
 <tr><td>Sprayer opens Main Water</td><td>On</td><td><code>kSprayerOpensMainWater</code>, Receiver.ino</td></tr>
+<tr><td>Spray sides swap automatically</td><td>On</td><td><code>kSideOscillate</code>, Receiver.ino</td></tr>
+<tr><td>Time on each side</td><td>5 s</td><td><code>kOscillateDwellMs</code>, Receiver.ino</td></tr>
+<tr><td>Water off before the side relay moves</td><td>100 ms</td><td><code>kSideSettleMs</code>, Receiver.ino</td></tr>
+<tr><td>Water stays off after the side relay moves</td><td>50 ms</td><td><code>kSideRelayMs</code>, Receiver.ino</td></tr>
 <tr><td>EoT to direction map</td><td>1, 2 forward; 3, 4 reverse</td><td><code>kEotLimits[]</code>, BoardPins.h</td></tr>
 </table>
 
-<h2>10. Not yet verified</h2>
+<h2 id="s10">10. Not yet verified</h2>
 <p>These items were assumed or not tested when this manual was written. Do not rely on them until someone checks them on the actual vehicle.</p>
 <ul>
 <li>The firmware has not been compiled or run on the hardware. An independent code review (docs/review) found and led to fixes for several logic bugs that only a bench or simulation test would otherwise catch. This includes the LED and re-arm-at-a-limit behavior described above, which were changed after the first draft of this manual.</li>
-<li>Which contactor (C or D) is physically forward, and which end-of-travel switch limits which direction.</li>
-<li>That the relay outputs on GPIO45 and GPIO46 (strapping pins) stay off through reset and boot.</li>
-<li>The winch motor's stall and running current. The contactors must be rated above the stall current. The board's relays only switch the contactor coils and the valves. They must never carry motor current.</li>
-<li>Flyback diodes across each contactor coil and valve, and input protection on the end-of-travel wires.</li>
-<li>That a motor reversal pause of 100 ms suits the contactors actually installed.</li>
+<li>Which motor relay (K1 or K2) is physically forward, and which end-of-travel switch limits which direction.</li>
+<li>That the relay outputs on GPIO45 and GPIO46 (strapping pins, now soap and sprayer) stay off through reset and boot.</li>
+<li>The winch motor's stall and running current, and that K1 and K2 are rated above it. The board's relays only switch the K1/K2 coils and the valves.</li>
+<li>Flyback diodes across each K1/K2 coil and valve, and input protection on the end-of-travel wires.</li>
+<li>That a motor reversal pause of 100 ms suits the K1/K2 relays actually installed.</li>
+<li>The side-swap timing (water off 100 ms before and 50 ms after the side relay moves) against the real valve and relay release times, and how much pressure the alternating sides really gain.</li>
+<li>The wiring itself. See <code>docs/review/waveshare_wiring_review.md</code> for the open items (relay ratings, distribution, E-stop wiring).</li>
 </ul>
 
-<h2>11. AI assistance and sources</h2>
+<h2 id="s11">11. AI assistance and sources</h2>
 <p><b>AI assistance disclosure.</b> This manual, and the firmware changes it describes (pin remapping to the Waveshare ESP32-S3-Relay-6CH and ELEGOO ESP-32 boards, the touchscreen UART protocol and the receiver changes), were written with Kiro, an AI coding assistant, working under the direction of the project author on 2026-12-08. Kiro did not test any code on hardware and did not compile it. The author is responsible for reviewing and verifying the content. Check your course or institution's policy on AI use before submitting.</p>
 <p><b>Suggested citation:</b> Kiro (AI assistant). (2026). <i>Firmware changes and documentation for the Capstone car wash controller</i> [AI-generated code and text]. Used through the Kiro IDE, 8 December 2026. The underlying model was selected automatically by the service and is not identified here.</p>
 <p><b>Sources consulted:</b></p>
@@ -174,7 +231,8 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <li>Waveshare header and GPIO diagram supplied by the author (screenshot). Used to choose end-of-travel header pins GPIO4 to GPIO7.</li>
 <li>ShillehTek. <i>ESP32 Dev Board Manual, USB-C CP2102</i>. https://shillehtek.com/blogs/shillehtek-product-manuals/esp32-dev-board-cp2102-type-c-4mb-manual. Search-result summary only. Used to confirm the ELEGOO-style board uses the standard 38-pin ESP32-WROOM-32 layout.</li>
 <li>TeachMeMicro. <i>ESP32 Pinout Diagram (WROOM-32)</i>. https://www.teachmemicro.com/esp32-pinout-diagram-wroom-32/. Search-result summary only. Used for general safe GPIO guidance.</li>
-<li>Not independently sourced: ESP32/ESP32-S3 strapping-pin and flash-pin restrictions, typical winch motor current, and relay and contactor practice. These come from the assistant's general knowledge. Verify against the Espressif datasheets and your motor and contactor ratings.</li>
+<li>Waveshare. <i>ESP32-S3-Relay-6CH</i> documentation. https://docs.waveshare.com/ESP32-S3-Relay-6CH. Used for the relay rating, the NO/NC contacts, and the inductive-load and fuse warnings behind the wiring review in docs/review.</li>
+<li>Not independently sourced: ESP32/ESP32-S3 strapping-pin and flash-pin restrictions, typical winch motor current, and relay practice. These come from the assistant's general knowledge. Verify against the Espressif datasheets and your motor and relay ratings.</li>
 </ol>
 
 </body></html>

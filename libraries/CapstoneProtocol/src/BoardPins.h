@@ -55,33 +55,40 @@ namespace rx_pins {
 
 // Receiver hardware: Waveshare ESP32-S3-Relay-6CH (ESP32-S3-WROOM-1U-N16,
 // 16 MB flash, no PSRAM, external antenna). Relay and header GPIOs per the
-// Waveshare wiki / header diagram. The relays replaced the custom PCB's
-// MOSFET stage.
+// Waveshare wiki / header diagram.
 //
 // RELAY OUTPUTS: each GPIO drives one relay through the board's optocoupler
-// stage. Active HIGH = relay energized. Init LOW before OUTPUT. The relays are
-// rated 10 A 250 VAC / 30 VDC (resistive). Use them only for solenoid valves
-// and the coils of the external motor contactors, NOT for the winch motor.
-// The winch motor current (tens to hundreds of amps) must go through external
-// contactors rated for it. Put a flyback diode across every coil.
-// Labels per the vehicle plumbing. Mains water is the main supply valve;
-// soap and sprayer are downstream of it.
-constexpr uint8_t kSolMainWater = 1;   // CH1, solenoid 1
-constexpr uint8_t kSolSoap      = 2;   // CH2, solenoid 2
-constexpr uint8_t kSolSprayer   = 41;  // CH3, solenoid 3
-constexpr uint8_t kSolAux       = 42;  // CH4, solenoid 4
+// stage. Active HIGH = relay energized. Init LOW before OUTPUT. De-energized
+// (all LOW) = every valve closed and both motor relays released.
+//
+// CHANNEL PLAN (matches docs/review/waveshare_wiring_review.md):
+//   CH1  K1 coil  : winch FORWARD relay
+//   CH2  K2 coil  : winch REVERSE relay
+//   CH3  Main water, switches J1 (main bank + the selected side bank)
+//   CH4  Side select: LOW = left/front bank, HIGH = right/back bank. It
+//        alternates every few seconds while water flows (kSideOscillate) and
+//        is only ever changed while CH3 is off (see Receiver.ino
+//        driveSolenoids()).
+//   CH5  Soap bank
+//   CH6  Sprayer bank
+//
+// MOTOR: K1 and K2 are the two halves of a reversing pair. They are mutually
+// exclusive. Energizing both puts +12 V on both motor leads, and dropping
+// either one then drives the other way, so the firmware MUST never command
+// both (Receiver.ino serviceMotor()). Which physical direction each selects is
+// a config point until confirmed on the vehicle.
+constexpr uint8_t kMotorC = 1;   // CH1 -> K1 (direction 1, "forward")
+constexpr uint8_t kMotorD = 2;   // CH2 -> K2 (direction 2, "reverse")
 
-// Winch/drive motor direction contactors. CH5 and CH6 each switch the 12 V
-// coil of one external contactor. These are independent ON/OFF enables, NOT
-// dir+PWM.
-// SAFETY: the two contactors are mutually exclusive: energizing both at once
-// shorts/commands opposing directions. Firmware MUST interlock them.
-// Active HIGH. Init LOW. Which physical direction each selects is a config
-// point until confirmed on the vehicle.
+// VALVES. Labels per the vehicle plumbing. Main water is the main supply;
+// soap and sprayer are downstream of it.
+constexpr uint8_t kSolMainWater = 41;  // CH3, main + selected side bank
+constexpr uint8_t kSolSide      = 42;  // CH4, side selector (HIGH = right/back)
+constexpr uint8_t kSolSoap      = 45;  // CH5, soap bank
+constexpr uint8_t kSolSprayer   = 46;  // CH6, sprayer bank
 // GPIO45/46 are ESP32-S3 strapping pins; verify on the bench that CH5/CH6
-// stay de-energized through reset and boot.
-constexpr uint8_t kMotorC = 45;  // CH5 -> contactor C (direction 1)
-constexpr uint8_t kMotorD = 46;  // CH6 -> contactor D (direction 2)
+// stay de-energized through reset and boot. The motor relays are on GPIO1/2,
+// which are not strapping pins.
 
 // End-of-Travel microswitches. Four independent NORMALLY CLOSED switches wired
 // to the 40-pin Pico header. Each switch connects its GPIO to a header GND pin;
@@ -96,15 +103,15 @@ constexpr uint8_t kEot2 = 5;  // header GPIO5
 constexpr uint8_t kEot3 = 6;  // header GPIO6
 constexpr uint8_t kEot4 = 7;  // header GPIO7
 // Which travel direction each EoT switch limits. The motor has two directions:
-// FORWARD (contactor C) and REVERSE (contactor D). A tripped switch blocks
+// FORWARD (K1, CH1) and REVERSE (K2, CH2). A tripped switch blocks
 // ONLY its tagged direction, so the operator can always drive AWAY from a
 // limit. CONFIG POINT — confirm on the bench by holding each switch open and
 // checking which direction gets inhibited, then correct this table.
 //
 // Default split: EoT1/EoT2 limit FORWARD, EoT3/EoT4 limit REVERSE.
 enum EotLimitDir : uint8_t {
-  kLimitsForward = 0,  // tripping this switch blocks FORWARD (contactor C)
-  kLimitsReverse = 1,  // tripping this switch blocks REVERSE (contactor D)
+  kLimitsForward = 0,  // tripping this switch blocks FORWARD (K1)
+  kLimitsReverse = 1,  // tripping this switch blocks REVERSE (K2)
 };
 constexpr EotLimitDir kEotLimits[4] = {
   kLimitsForward,  // kEot1 (GPIO4)

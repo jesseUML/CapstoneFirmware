@@ -6,8 +6,10 @@ over **ESP-NOW**:
 - **Transmitter** (handheld remote): reads an 8-way digital joystick (4
   direction switches) plus a Soap trigger and an Arm button, and sends
   commands. Reflects the receiver's End-of-Travel state on indicator LEDs.
-- **Receiver** (wash vehicle): drives 4 solenoid valves and two external motor contactors through relays, reads four
-  End-of-Travel (EoT) microswitches, and reports state back to the remote.
+- **Receiver** (wash vehicle): drives the water valves (main, soap, sprayer,
+  and an alternating left/right side bank) and two external winch-motor relays
+  (K1/K2) through its six relays, reads four End-of-Travel (EoT) microswitches,
+  and reports state back to the remote.
 
 - Transmitter: **ELEGOO ESP-32 38-pin kit** (ESP32-WROOM-32, CP2102 USB-C, PCB antenna).
 - Receiver: **Waveshare ESP32-S3-Relay-6CH** (ESP32-S3-WROOM-1U-N16, 16 MB flash,
@@ -19,7 +21,7 @@ over **ESP-NOW**:
 CapstoneFirmware/
 ├── Transmitter/Transmitter.ino     # remote sketch
 ├── Receiver/Receiver.ino           # vehicle sketch
-├── docs/                           # PDF manuals, Pi module, independent review
+├── docs/                           # manuals, Pi module, independent reviews
 └── libraries/CapstoneProtocol/     # shared ESP-NOW wire protocol + pin map
     ├── library.properties
     └── src/
@@ -86,16 +88,61 @@ EoT reads are debounced asymmetrically: a trip (open) confirms in
 clear (closed) confirms in `kEotClearMs` (longer, anti-flap). The state starts
 tripped at power-up so any uncertainty fails safe.
 
+## Receiver channel plan and water control
+
+The receiver's six relays (all active HIGH; de-energized = valves closed and
+both motor relays released):
+
+| Relay | GPIO | Function |
+|---|---|---|
+| CH1 | 1 | K1 coil: winch forward |
+| CH2 | 2 | K2 coil: winch reverse |
+| CH3 | 41 | Main water: feeds the main bank plus the selected side bank |
+| CH4 | 42 | Side select: off = left/front bank, on = right/back bank |
+| CH5 | 45 | Soap bank |
+| CH6 | 46 | Sprayer bank |
+
+(`rx_pins` in `BoardPins.h`. The full wiring review is
+`docs/review/waveshare_wiring_review.md`.)
+
+Water rules (receiver `driveSolenoids()`, all CONFIG POINTS at the top of that
+section of `Receiver.ino`):
+
+- **All water needs Arm** (`kWaterNeedsArm`). Disarmed = every valve closed,
+  whatever buttons are pressed.
+- **Driving sprays plain water** (`kSprayerOnMovement`): while a motor relay is
+  really energized, the Sprayer bank and Main Water open. It stops with the
+  motor.
+- **Soap** only while the trigger (or touchscreen Soap) is held. The soap is
+  injected upstream of the sprayers and needs water flowing, so Soap also opens
+  the Sprayer bank and Main Water (`kSoapNeedsWaterFlow`). Soap never opens
+  without water.
+- **Main Water** also opens from its touchscreen button, and whenever the
+  Sprayer is on (`kSprayerOpensMainWater`).
+- **Sides alternate automatically** (`kSideOscillate`). While water is flowing,
+  the side bank swaps every 5 seconds (`kOscillateDwellMs`): left/front, then
+  right/back, and so on. Only half the side valves are open at a time, which
+  raises pressure and lowers the current draw. No remote or touchscreen input
+  chooses the side. With no water the side holds, and the next spray starts on
+  it. The touchscreen status reports the current side (output bit 3).
+- **CH4 never switches under load.** At each swap the whole water path (CH3,
+  CH5, CH6) opens first, CH4 moves 100 ms later (`kSideSettleMs`), and the
+  water stays off 50 ms more (`kSideRelayMs`). CH4's contacts move with no
+  current on them, so they do not arc; the break happens at CH3 instead, once
+  per swap. Each swap is a short break in the water (the main bank pauses too).
+  Set the two times from measured valve and relay timing.
+
 ## Motor safety (assistive-tech)
 
-The winch/drive motor runs through two mutually-exclusive external 12 V direction
-contactors, whose coils are switched by relays CH5/CH6 (GPIO45/46). The receiver enforces several guards:
+The winch/drive motor runs through two mutually-exclusive external relays,
+K1 (forward) and K2 (reverse), whose coils are switched by relays CH1/CH2
+(GPIO1/GPIO2). The receiver enforces several guards:
 
 - **Mutual exclusion + reversal dead-time** (`kMotorDeadTimeMs`): both
-  contactors are never energized at once; a direction change opens both and
-  waits before closing the other.
+  motor relays are never energized at once; a direction change opens both and
+  waits before closing the other. This interlock is software only.
 - **Start dwell** (`kMotorStartDwellMs`, default 250 ms): the stick must call
-  for the same direction continuously before the contactor energizes. Brief
+  for the same direction continuously before the relay energizes. Brief
   taps, tremor, or flicking through a direction will not start motion. Tune
   this to the individual user.
   - **First-move dwell waiver** (`#define WAIVE_START_DWELL_ON_FRESH_ARM`,
@@ -126,8 +173,8 @@ contactors, whose coils are switched by relays CH5/CH6 (GPIO45/46). The receiver
 
 Hardware safety layers (outside firmware):
 
-- **External E-stop** at the motor control box physically breaks the contactor
-  supply. It works even if the MCU is wedged, so it is independent of all the
+- **External E-stop** at the motor control box physically breaks the motor
+  power supply. It works even if the MCU is wedged, so it is independent of all the
   firmware guards above. Firmware does not need to sense it to stay safe.
 - **Motor current limiting** (bounding force / preventing crushing) is handled
   in hardware. Firmware does not model motor current.
@@ -143,38 +190,34 @@ These are intentionally marked `TODO`/`ASSUMPTION` in the code:
 - **Peer MACs** — set `g_rxMac` (transmitter) and `g_txMac` (receiver) to the
   real STA MACs. Until then the TX broadcasts and the RX latches the first
   valid sender.
-- **Motor direction contactors** — relays CH5/CH6 (GPIO45/46) each switch the
-  coil of one 12 V contactor for the winch/drive motor. They are mutually exclusive; the
-  receiver hard-interlocks them and enforces a dead-time (`kMotorDeadTimeMs`,
-  default 100 ms — size to your contactor's break time). Which contactor is
-  which physical direction is a config point in `applyCommand()`.
+- **Motor direction relays** — relays CH1/CH2 (GPIO1/GPIO2) switch the coils of
+  K1 and K2 for the winch/drive motor. They are mutually exclusive; the
+  receiver interlocks them in software and enforces a dead-time
+  (`kMotorDeadTimeMs`, default 100 ms; size it to the K relays' release time).
+  Which relay is which physical direction is a config point in
+  `applyCommand()`.
 - **EoT direction binding** — each limit blocks only its direction
   (`kEotLimits[]`). Default EoT1/EoT2 = forward, EoT3/EoT4 = reverse; verify the
   physical assignment on the bench and correct the table.
-- **Solenoid control sources** (receiver `driveSolenoids()`):
-  - All water needs Arm (`kWaterNeedsArm`): disarmed = every valve closed, no
-    pressure, whatever buttons are pressed.
-  - Plain-water spray (Sprayer) runs automatically while a motor contactor is
-    energized (`kSprayerOnMovement`), and from the touchscreen Sprayer button.
-    It follows the real motor state, so it stops with the motor.
-  - Soap: only while the trigger (or touchscreen Soap) is held. The soap
-    injector needs water flowing, so Soap also opens the Sprayer and Main Water
-    (`kSoapNeedsWaterFlow`). Soap never opens without water.
-  - Main Water opens whenever the Sprayer is on (`kSprayerOpensMainWater`), or
-    from its touchscreen button.
-  - Aux: no control source, stays OFF.
+- **Water and side timing** — the valve rules and side alternation are in the
+  "Receiver channel plan and water control" section. Still to measure on the
+  vehicle: valve release time and relay operate time (to set `kSideSettleMs` and
+  `kSideRelayMs`), and the actual pressure gain from alternating sides.
+- **End-of-travel feedback** — the firmware reads EoT switches on the receiver
+  header. Any hardware limit switches wired only into the K1/K2 coil circuit are
+  not visible to it (see the wiring review).
 - **EoT → LED labeling** — switch i → LED i placeholder, easy to reassign once
   enclosure labeling is final.
 
 ### Design decisions (handled outside firmware)
 
 - **Emergency stop** — an external hardware E-stop at the motor control box
-  breaks the contactor supply directly. Chosen over a firmware E-stop because
+  breaks the motor supply directly. Chosen over a firmware E-stop because
   it is independent of MCU state. See the motor safety section.
 - **Battery monitoring** — the remote has no firmware-readable battery sense,
   so low battery is covered by an operator check documented in the user manual
-  (first thing to check on a remote). An ADC divider could be added in a future
-  board rev for a low-battery LED.
+  (first thing to check on a remote). A battery-voltage divider into one of the
+  remote's ADC pins could drive a low-battery LED later.
 
 ### Not yet addressed (future)
 
@@ -198,7 +241,7 @@ are two adjacent switches) plus two top buttons, wired to the kit board with int
 | Stick DOWN | 33 | reverse (with SW/SE) |
 | Stick LEFT | 25 | unused (read only) |
 | Stick RIGHT | 26 | unused (read only) |
-| Top trigger | 27 | Soap solenoid |
+| Top trigger | 27 | Soap (with water; armed only) |
 | Top button | 13 | Arm (latching toggle) |
 
 Motion rule (applied on the receiver): **any UP = forward, any DOWN = reverse**,
@@ -261,13 +304,18 @@ GPIO16 to 3.3 V so the line does not float when the display is off.
 - A display that wants latching buttons (for example tap Soap on, tap off)
   should latch in its own firmware and keep sending the on-state every frame.
   If the display hangs, the heartbeat turns it off.
-- Soap, Main Water and Sprayer are not gated by Arm (same as Soap on the
-  joystick). Aux has no control source. Motion still requires Arm, the
-  receiver's start dwell, and all EoT and heartbeat gates.
+- Soap, Main Water and Sprayer all need Arm: the receiver ignores them while
+  disarmed. Motion also requires the receiver's start dwell and all EoT and
+  heartbeat gates. Nothing on the display chooses the spray side; the vehicle
+  alternates it automatically.
 - The transmitter sends `DisplayStatusPacket` (EoT bits, receiver output bits,
   armed, link OK) every 100 ms for the display to show.
-- Receiver output bits: Main Water 0, Soap 1, Sprayer 2, Aux 3, Motor active
-  4, Motor inhibited 5. EoT bits 0-3 = EoT1-4 (set = tripped).
+- Receiver output bits: Main Water 0 (relay CH3), Soap 1 (CH5), Sprayer 2
+  (CH6), Side 3 (CH4 on = right/back bank, off = left/front), Motor active 4,
+  Motor inhibited 5. The side bit changes every 5 s while water flows. EoT
+  bits 0-3 = EoT1-4 (set = tripped). Driving turns the Sprayer and Main Water
+  on by itself, and holding Soap turns on Soap, Sprayer and Main Water, so
+  show the real state from these bits, not your own buttons.
 
 ## Wire protocol summary
 
@@ -289,12 +337,15 @@ The UART is a byte stream. The shared `FrameStream` class in
 `CapstoneProtocol` resynchronizes on the magic bytes and validates the CRC. The
 display firmware can reuse the same library (`packDisplayInput`,
 `unpackDisplayStatus`, `FrameStream`).
+
 ## Documentation
 
-PDF documents (HTML sources alongside) are in `docs/`:
+Manuals (HTML sources in `docs/`; print to PDF from a browser):
 
-- `docs/Operation_Manual.pdf`: operator manual for the remote and vehicle.
-- `docs/Display_Integration_Guide.pdf`: how to connect a touchscreen board.
+- `docs/Operation_Manual`: operator manual for the remote and vehicle.
+- `docs/Display_Integration_Guide`: how to connect a touchscreen board.
+- `docs/review/`: independent code reviews, their resolution notes, and the
+  Waveshare wiring review (`waveshare_wiring_review.md`).
 - `docs/pi/capstone_display.py`: Python implementation of the touchscreen protocol for a
   Raspberry Pi (run with `--selftest` first; not yet run on hardware).
 

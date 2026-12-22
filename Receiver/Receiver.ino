@@ -1,31 +1,37 @@
 // Receiver.ino  —  Car wash vehicle board (Waveshare ESP32-S3-Relay-6CH)
 //
 // Role: receive joystick/button commands from the transmitter over ESP-NOW,
-// drive solenoids and the winch/drive motor direction contactors, read the
-// four End-of-Travel microswitches, and send EoT + output state back.
+// drive the water valves and the winch/drive motor relays, read the four
+// End-of-Travel microswitches, and send EoT + output state back.
+//
+// CHANNEL PLAN (see BoardPins.h): CH1 K1 forward, CH2 K2 reverse, CH3 main
+// water (+ selected side bank), CH4 side select, CH5 soap bank, CH6 sprayer
+// bank.
 //
 // SAFETY MODEL
 //   - 4 EoT switches are NORMALLY CLOSED. Closed(LOW) = OK, Open(HIGH) = STOP.
 //     An open reads the same whether the limit was reached or a wire/switch
 //     failed, so any fault fails safe (motor stops).
-//   - Motor direction is two external 12 V contactors (relays CH5/CH6). They are MUTUALLY
+//   - Motor direction is two external relays K1/K2 (CH1/CH2). They are MUTUALLY
 //     EXCLUSIVE: serviceMotor() guarantees both are never energized at once
-//     and enforces a dead-time between opposite directions.
+//     and enforces a dead-time between opposite directions. This is software
+//     only; see docs/review/waveshare_wiring_review.md for the hardware view.
 //   - All outputs boot OFF and stay OFF until a valid, fresh command arrives.
 //   - If the link goes stale (no valid packets within kLinkTimeoutMs), every
 //     output is forced to its safe state.
-//   - Any EoT trip forces both motor contactors off regardless of command.
+//   - Any EoT trip forces both motor relays off regardless of command.
+//   - The side selector (CH4) only moves while the water path is closed.
 //
 // WHAT IS VERIFIED vs ASSUMED
-//   VERIFIED (from PCB): pin numbers, active-high solenoid gates, four NC EoT
-//   switches to GND via internal pull-ups, two direction-contactor outputs.
-//   ASSUMED (clearly marked below): which contactor is which physical
-//   direction, which EoT limits which direction, dead-time duration, and the
-//   button->solenoid mapping. Isolated in applyCommand()/serviceMotor().
+//   VERIFIED (Waveshare docs): pin numbers, active-high relay outputs.
+//   VERIFIED (as designed): four NC EoT switches to GND via internal pull-ups.
+//   ASSUMED (clearly marked below): which relay is which physical direction,
+//   which EoT limits which direction, dead-time and side-change timing, and
+//   the button->valve mapping. Isolated in applyCommand()/serviceMotor().
 //
 // Board target: ESP32S3 Dev Module, USB CDC On Boot enabled, 16 MB flash,
-// PSRAM disabled. Relays are active HIGH; the winch motor current goes through
-// external contactors, never the on-board relay contacts.
+// PSRAM disabled. Relays are active HIGH. Motor current goes through the
+// external relays K1/K2, never the on-board relay contacts.
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -138,9 +144,10 @@ static bool    g_motorInhibited = false;
 // ---------------------------------------------------------------------------
 // Motor direction state machine.
 //
-// Relays CH5/CH6 drive the coils of two external 12 V direction contactors for the winch/drive motor. They
-// are mutually exclusive: both energized = short / opposing command. To change
-// direction we must open the active contactor, wait a dead-time for its
+// Relays CH1/CH2 drive the coils of the external reversing pair K1/K2 for the
+// winch/drive motor. They are mutually exclusive: both energized puts +12 V on
+// both motor leads, and dropping either one then drives the other way. To
+// change direction we must open the active relay, wait a dead-time for its
 // contacts to physically separate, then close the other. This is done without
 // blocking so the safety loop keeps running.
 // ---------------------------------------------------------------------------
@@ -349,14 +356,35 @@ static const bool kWaterNeedsArm = true;
 // Plain-water spray turns on automatically while the motor is actually driving
 // (a contactor is energized), in either direction.
 static const bool kSprayerOnMovement = true;
-// Soap goes through an injector that only works with water flowing, so while
-// Soap is on (trigger held) the water path (Main Water + Sprayer) is forced
-// open too. Soap never opens without water flowing. Keep true for this
-// plumbing.
+// Plumbing: soap is injected UPSTREAM of the sprayers, and the injector only
+// works with water flowing. So while Soap is on (trigger held), Main Water (CH3)
+// and the Sprayer bank (CH6) are forced open too: the water carries the soap
+// out through the sprayers. Soap never opens without water flowing. Keep true
+// for this plumbing.
 static const bool kSoapNeedsWaterFlow = true;
 // The sprayer is downstream of Main Water, so whenever it is on, Main Water
 // opens too. Set false if the plumbing does not need it.
 static const bool kSprayerOpensMainWater = true;
+
+// SIDE SELECTOR AND OSCILLATION (CH4). CH3 feeds the main bank plus whichever
+// side bank CH4 selects (CH4 off = left/front, on = right/back). The receiver
+// alone decides the side: while water is flowing it alternates every
+// kOscillateDwellMs, left/front then right/back and so on. Only half the side
+// valves are open at a time, which raises pressure at the nozzles and lowers
+// the current draw. When no water is wanted the side holds where it is, and
+// the next spray starts on that side. No remote or touchscreen input chooses
+// the side. Set kSideOscillate false to stay on the left/front bank.
+//
+// CH4 is NEVER switched while it carries current: the whole water path (CH3,
+// CH5, CH6) opens first, CH4 moves after kSideSettleMs, and the water stays
+// off for kSideRelayMs more. CH4's contacts therefore move dead and do not
+// arc; the break happens at CH3. Each swap is a short break in the water (and
+// the main bank pauses too). CONFIG POINTS: set the times from measured valve
+// and relay timing.
+static const bool     kSideOscillate    = true;
+static const uint32_t kOscillateDwellMs = 5000;  // time on each side
+static const uint32_t kSideSettleMs     = 100;   // CH3 off this long before CH4 moves
+static const uint32_t kSideRelayMs      = 50;    // water stays off this long after
 
 // Requested valve states from the last applied command (applyCommand writes,
 // driveSolenoids reads; both run in loop()).
@@ -364,36 +392,99 @@ static bool g_wantSoap      = false;
 static bool g_wantMainWater = false;
 static bool g_wantSprayer   = false;
 
+// What the outputs are actually doing.
+static bool     g_sideRight     = false;  // CH4 state (false at boot = left/front)
+static bool     g_ch3On         = false;  // CH3 (main water) state
+static uint32_t g_ch3OffSince   = 0;      // when CH3 last went off
+static uint32_t g_sideChangedAt = 0;      // when CH4 last changed
+
+// Oscillation state.
+static bool     g_oscActive    = false;   // water is flowing and the side is alternating
+static bool     g_oscWantRight = false;   // side the oscillator is asking for
+static uint32_t g_oscSince     = 0;       // when the current side started
+
+// Close every water valve. CH4 (side selector) is deliberately left where it
+// is: moving it here could happen while CH3 is still conducting. Closing CH3
+// is what makes the next side change safe.
 void allSolenoidsOff() {
   g_wantSoap = g_wantMainWater = g_wantSprayer = false;
   digitalWrite(rx_pins::kSolMainWater, LOW);
   digitalWrite(rx_pins::kSolSoap,      LOW);
   digitalWrite(rx_pins::kSolSprayer,   LOW);
-  digitalWrite(rx_pins::kSolAux,       LOW);
+  if (g_ch3On) {
+    g_ch3On = false;
+    g_ch3OffSince = millis();
+  }
 }
 
 // Apply valve requests plus the automatic rules. Call every loop pass AFTER
 // serviceMotor(), so "moving" means a contactor is really energized right now.
-void driveSolenoids() {
+void driveSolenoids(uint32_t now) {
   // Every input here is already false while disarmed (applyCommand gates the
   // requests, and the motor cannot run disarmed), so disarmed = all closed.
   const bool moving = (g_motor.current != kDirStop);
-  const bool soap = g_wantSoap;
+  bool soap = g_wantSoap;
   // Water flows on movement, on the Sprayer button, and whenever Soap is on
   // (the injector needs flow).
-  const bool sprayer = g_wantSprayer || (kSprayerOnMovement && moving) ||
-                       (kSoapNeedsWaterFlow && soap);
-  const bool mainWater = g_wantMainWater || (kSprayerOpensMainWater && sprayer);
+  bool sprayer = g_wantSprayer || (kSprayerOnMovement && moving) ||
+                 (kSoapNeedsWaterFlow && soap);
+  bool mainWater = g_wantMainWater || (kSprayerOpensMainWater && sprayer);
+
+  // --- Which side do we want? ---
+  // Remember whether any water is wanted BEFORE the changeover below closes it.
+  const bool waterWanted = mainWater;
+  bool wantSideRight = g_sideRight;  // default: hold the current side
+  if (kSideOscillate) {
+    if (!waterWanted) {
+      g_oscActive = false;               // no water: hold the side where it is
+      wantSideRight = g_sideRight;
+    } else {
+      if (!g_oscActive) {
+        // Water just started: begin on whatever side CH4 is already on.
+        g_oscActive = true;
+        g_oscWantRight = g_sideRight;
+        g_oscSince = now;
+      } else if (g_sideRight == g_oscWantRight &&
+                 (now - g_oscSince) >= kOscillateDwellMs) {
+        g_oscWantRight = !g_oscWantRight;  // time to swap sides
+      }
+      wantSideRight = g_oscWantRight;
+    }
+  }
+
+  // --- Side selector (CH4) sequencing. ---
+  if (g_sideRight != wantSideRight) {
+    // A side change is pending: close the whole water path first (soap and
+    // sprayer need flow, so they close with CH3). Move CH4 only after CH3 has
+    // been off long enough for its current to stop, so CH4 never breaks load.
+    soap = sprayer = mainWater = false;
+    if (!g_ch3On && (now - g_ch3OffSince) >= kSideSettleMs) {
+      g_sideRight = wantSideRight;
+      digitalWrite(rx_pins::kSolSide, g_sideRight ? HIGH : LOW);
+      g_sideChangedAt = now;
+      g_oscSince = now;  // the next swap is timed from this moment
+    }
+  } else if ((now - g_sideChangedAt) < kSideRelayMs) {
+    // CH4 just moved: keep water off until its contacts have settled.
+    soap = sprayer = mainWater = false;
+  }
+
+  // Track CH3 so the next side change knows how long it has been off.
+  if (mainWater) {
+    g_ch3On = true;
+  } else if (g_ch3On) {
+    g_ch3On = false;
+    g_ch3OffSince = now;
+  }
 
   digitalWrite(rx_pins::kSolSoap,      soap       ? HIGH : LOW);
   digitalWrite(rx_pins::kSolMainWater, mainWater  ? HIGH : LOW);
   digitalWrite(rx_pins::kSolSprayer,   sprayer    ? HIGH : LOW);
-  digitalWrite(rx_pins::kSolAux,       LOW);
 
   bitWrite(g_outputState, kOutSoap,      soap       ? 1 : 0);
   bitWrite(g_outputState, kOutMainWater, mainWater  ? 1 : 0);
   bitWrite(g_outputState, kOutSprayer,   sprayer    ? 1 : 0);
-  bitWrite(g_outputState, kOutAux,       0);
+  bitWrite(g_outputState, kOutSideRight, g_sideRight ? 1 : 0);
 }
 
 void enterSafeState() {
@@ -453,7 +544,8 @@ void applyCommand(const CommandPacket& cmd, bool blockForward,
   // Solenoid REQUESTS are recorded here and applied by driveSolenoids() after
   // serviceMotor(), so the sprayer can follow the real contactor state.
   //   ALL water needs Arm (kWaterNeedsArm): disarmed = no valve open, no
-  //   pressure, whatever buttons are pressed.
+  //   pressure, whatever buttons are pressed. (CH3 main, CH5 soap, CH6 sprayer;
+  //   CH4 picks the side and is sequenced separately.)
   //   Soap        : only while the trigger (or touchscreen Soap) is held. Its
   //                 injector needs flow, so it also opens the water path.
   //   Main Water  : touchscreen button, and automatically under the rules in
@@ -462,7 +554,7 @@ void applyCommand(const CommandPacket& cmd, bool blockForward,
   //                 while driving (kSprayerOnMovement).
   // The transmitter only sets a bit while the input is held and fresh, and this
   // function only runs while the link is fresh, so a lost link or a stale
-  // display closes the valves. Aux has no control source and stays OFF.
+  // display closes the valves.
   const bool armed = bitRead(cmd.status, kTxArmed);
   const bool waterOk = armed || !kWaterNeedsArm;
   g_wantSoap      = waterOk && bitRead(cmd.buttons, kBtnSoap);
@@ -570,7 +662,7 @@ void setup() {
   pinMode(rx_pins::kSolMainWater, OUTPUT); digitalWrite(rx_pins::kSolMainWater, LOW);
   pinMode(rx_pins::kSolSoap,      OUTPUT); digitalWrite(rx_pins::kSolSoap,      LOW);
   pinMode(rx_pins::kSolSprayer,   OUTPUT); digitalWrite(rx_pins::kSolSprayer,   LOW);
-  pinMode(rx_pins::kSolAux,       OUTPUT); digitalWrite(rx_pins::kSolAux,       LOW);
+  pinMode(rx_pins::kSolSide,      OUTPUT); digitalWrite(rx_pins::kSolSide,      LOW);
 
   pinMode(rx_pins::kMotorC, OUTPUT); digitalWrite(rx_pins::kMotorC, LOW);
   pinMode(rx_pins::kMotorD, OUTPUT); digitalWrite(rx_pins::kMotorD, LOW);
@@ -679,7 +771,7 @@ void loop() {
   // Runs every pass, after serviceMotor(). In the safe state the requests are
   // cleared and the motor is stopped, so this keeps everything off. The motor
   // stops on a stale heartbeat (150 ms), so movement-spray follows it.
-  driveSolenoids();
+  driveSolenoids(now);
 
   // --- Periodic feedback to the transmitter. ---
   static uint32_t lastFb = 0;
