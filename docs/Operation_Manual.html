@@ -62,7 +62,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td class="n">7.</td><td><a href="#s7">Shutting down</a></td><td class="pg">6</td></tr>
 <tr><td class="n">8.</td><td><a href="#s8">Troubleshooting</a></td><td class="pg">7</td></tr>
 <tr><td class="n">9.</td><td><a href="#s9">Settings (for the maintainer)</a></td><td class="pg">8</td></tr>
-<tr><td class="n">10.</td><td><a href="#s10">Not yet verified</a></td><td class="pg">8</td></tr>
+<tr><td class="n">10.</td><td><a href="#s10">Not yet verified</a></td><td class="pg">9</td></tr>
 <tr><td class="n">11.</td><td><a href="#s11">AI assistance and sources</a></td><td class="pg">9</td></tr>
 </table>
 </nav>
@@ -148,11 +148,11 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 </ul>
 
 <h3 id="s5-sides">Spray sides swap by themselves</h3>
-<p>The side spray valves are in two banks, left/front and right/back. Only <b>one side is open at a time</b>, and while water is flowing the vehicle <b>swaps sides every 5 seconds</b>: left/front, then right/back, and so on. Half the side valves open at once gives higher pressure at the nozzles and a lower electrical draw.</p>
+<p>The side spray valves are in two banks, left/front and right/back. Only <b>one side is open at a time</b>, and while water is flowing the vehicle <b>swaps sides after every 5 minutes of spraying</b>: left/front, then right/back, and so on. Half the side valves open at once gives higher pressure at the nozzles and a lower electrical draw.</p>
 <ul>
 <li>You do not choose the side. There is no control for it on the remote or the touchscreen. The joystick LEFT and RIGHT do nothing.</li>
 <li>The swap is automatic. At each swap the water stops for a moment (about 0.15 s), the side relay changes with no current on it, and the water comes back on the other side. The brief pause is normal.</li>
-<li>When the water stops, the side holds. The next spray starts on the same side, then swaps 5 seconds later.</li>
+<li>When the water stops, the side holds. The next spray starts on the same side. The 5-minute count only advances while water flows and carries over short pauses, so the sides still take turns with stop-and-go use.</li>
 <li>The touchscreen shows which side is currently open.</li>
 </ul>
 
@@ -181,7 +181,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Plain water but no soap</td><td>Hold the trigger; soap only runs while it is held. If water flows but no soap comes out, check the soap supply and the soap injector.</td></tr>
 <tr><td>Plain water and soap seem to come out together</td><td>They never should. Stop, close the supply and report it: that means CH5 and CH6 (soap and sprayer relays) are both closed, a wiring or relay fault.</td></tr>
 <tr><td>Water sprays when it should not</td><td>Driving always sprays plain water. If water flows while disarmed or stopped with nothing held, press the E-stop, close the supply and report it.</td></tr>
-<tr><td>Water pauses for a moment every 5 seconds</td><td>Normal. The sides are swapping. If the pause is long, or water only ever sprays on one side, tell the maintainer: check the side relay (CH4) and the side valve wiring.</td></tr>
+<tr><td>Water pauses for a moment about every 5 minutes</td><td>Normal. The sides are swapping. If the pause is long, or water only ever sprays on one side, tell the maintainer: check the side relay (CH4) and the side valve wiring.</td></tr>
 <tr><td>Valve stays open</td><td>Press the E-stop and close the water supply. Report it. This is a fault.</td></tr>
 <tr><td>Touchscreen does nothing</td><td>Check the cable (3 wires). The joystick still works without it.</td></tr>
 </table>
@@ -202,7 +202,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Gap when switching between soap and plain water</td><td>50 ms</td><td><code>kPathGapMs</code>, Receiver.ino</td></tr>
 <tr><td>Sprayer opens Main Water</td><td>On</td><td><code>kSprayerOpensMainWater</code>, Receiver.ino</td></tr>
 <tr><td>Spray sides swap automatically</td><td>On</td><td><code>kSideOscillate</code>, Receiver.ino</td></tr>
-<tr><td>Time on each side</td><td>5 s</td><td><code>kOscillateDwellMs</code>, Receiver.ino</td></tr>
+<tr><td>Spraying time on each side before swapping</td><td>5 min (300000 ms)</td><td><code>kOscillateDwellMs</code>, Receiver.ino</td></tr>
 <tr><td>Water off before the side relay moves</td><td>100 ms</td><td><code>kSideSettleMs</code>, Receiver.ino</td></tr>
 <tr><td>Water stays off after the side relay moves</td><td>50 ms</td><td><code>kSideRelayMs</code>, Receiver.ino</td></tr>
 <tr><td>Vehicle controller address (set in the remote)</td><td><code>ac:27:6e:bb:d7:e4</code></td><td><code>g_rxMac</code>, Transmitter.ino</td></tr>

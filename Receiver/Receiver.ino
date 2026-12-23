@@ -378,7 +378,10 @@ static const bool kSprayerOpensMainWater = true;
 // SIDE SELECTOR AND OSCILLATION (CH4). CH3 feeds the main bank plus whichever
 // side bank CH4 selects (CH4 off = left/front, on = right/back). The receiver
 // alone decides the side: while water is flowing it alternates every
-// kOscillateDwellMs, left/front then right/back and so on. Only half the side
+// kOscillateDwellMs (5 minutes of spraying time), left/front then right/back
+// and so on. The count only advances while water is flowing and carries over
+// short pauses, so stop-and-go use still swaps. A long dwell keeps the
+// CH3 break (once per swap) rare. Only half the side
 // valves are open at a time, which raises pressure at the nozzles and lowers
 // the current draw. When no water is wanted the side holds where it is, and
 // the next spray starts on that side. No remote or touchscreen input chooses
@@ -391,7 +394,7 @@ static const bool kSprayerOpensMainWater = true;
 // the main bank pauses too). CONFIG POINTS: set the times from measured valve
 // and relay timing.
 static const bool     kSideOscillate    = true;
-static const uint32_t kOscillateDwellMs = 5000;  // time on each side
+static const uint32_t kOscillateDwellMs = 300000UL;  // 5 minutes of SPRAYING per side
 static const uint32_t kSideSettleMs     = 100;   // CH3 off this long before CH4 moves
 static const uint32_t kSideRelayMs      = 50;    // water stays off this long after
 
@@ -414,7 +417,8 @@ static uint32_t g_sprayerOffSince = 0;    // when CH6 last went off
 // Oscillation state.
 static bool     g_oscActive    = false;   // water is flowing and the side is alternating
 static bool     g_oscWantRight = false;   // side the oscillator is asking for
-static uint32_t g_oscSince     = 0;       // when the current side started
+static uint32_t g_oscOnMs      = 0;       // water-on time on the current side
+static uint32_t g_oscLastMs    = 0;       // last pass, to measure elapsed time
 
 // Close every water valve. CH4 (side selector) is deliberately left where it
 // is: moving it here could happen while CH3 is still conducting. Closing CH3
@@ -452,17 +456,23 @@ void driveSolenoids(uint32_t now) {
   const bool waterWanted = mainWater;
   bool wantSideRight = g_sideRight;  // default: hold the current side
   if (kSideOscillate) {
+    // Count only the time water is wanted. A pause (stick released, trigger
+    // let go) does not restart the count, so a 5-minute dwell still swaps
+    // during stop-and-go use.
+    const uint32_t dt = now - g_oscLastMs;
+    g_oscLastMs = now;
     if (!waterWanted) {
       g_oscActive = false;               // no water: hold the side where it is
       wantSideRight = g_sideRight;
     } else {
       if (!g_oscActive) {
-        // Water just started: begin on whatever side CH4 is already on.
+        // Water just started: continue on whatever side CH4 is already on.
         g_oscActive = true;
         g_oscWantRight = g_sideRight;
-        g_oscSince = now;
-      } else if (g_sideRight == g_oscWantRight &&
-                 (now - g_oscSince) >= kOscillateDwellMs) {
+      } else {
+        g_oscOnMs += dt;
+      }
+      if (g_sideRight == g_oscWantRight && g_oscOnMs >= kOscillateDwellMs) {
         g_oscWantRight = !g_oscWantRight;  // time to swap sides
       }
       wantSideRight = g_oscWantRight;
@@ -479,7 +489,7 @@ void driveSolenoids(uint32_t now) {
       g_sideRight = wantSideRight;
       digitalWrite(rx_pins::kSolSide, g_sideRight ? HIGH : LOW);
       g_sideChangedAt = now;
-      g_oscSince = now;  // the next swap is timed from this moment
+      g_oscOnMs = 0;  // the next swap is timed from here
     }
   } else if ((now - g_sideChangedAt) < kSideRelayMs) {
     // CH4 just moved: keep water off until its contacts have settled.

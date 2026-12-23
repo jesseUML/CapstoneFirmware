@@ -66,7 +66,7 @@ namespace rx_pins {
 //   CH2  K2 coil  : winch REVERSE relay
 //   CH3  Main water, switches J1 (main bank + the selected side bank)
 //   CH4  Side select: LOW = left/front bank, HIGH = right/back bank. It
-//        alternates every few seconds while water flows (kSideOscillate) and
+//        alternates every 5 minutes of spraying (kSideOscillate) and
 //        is only ever changed while CH3 is off (see Receiver.ino
 //        driveSolenoids()).
 //   CH5  Soap: its own injector and output to the nozzles (water + soap)

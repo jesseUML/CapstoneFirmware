@@ -125,7 +125,7 @@ section of `Receiver.ino`):
 - **Main Water** also opens from its touchscreen button, and whenever the
   Sprayer is on (`kSprayerOpensMainWater`).
 - **Sides alternate automatically** (`kSideOscillate`). While water is flowing,
-  the side bank swaps every 5 seconds (`kOscillateDwellMs`): left/front, then
+  the side bank swaps after every 5 minutes of spraying (`kOscillateDwellMs`; it counts only the time water is flowing, and carries over short pauses): left/front, then
   right/back, and so on. Only half the side valves are open at a time, which
   raises pressure and lowers the current draw. No remote or touchscreen input
   chooses the side. With no water the side holds, and the next spray starts on
@@ -323,7 +323,7 @@ GPIO16 to 3.3 V so the line does not float when the display is off.
   armed, link OK) every 100 ms for the display to show.
 - Receiver output bits: Main Water 0 (relay CH3), Soap 1 (CH5), Sprayer 2
   (CH6), Side 3 (CH4 on = right/back bank, off = left/front), Motor active 4,
-  Motor inhibited 5. The side bit changes every 5 s while water flows. EoT
+  Motor inhibited 5. The side bit changes about every 5 minutes of spraying. EoT
   bits 0-3 = EoT1-4 (set = tripped). Driving turns the Sprayer and Main Water
   on by itself, and holding Soap turns on Soap and Main Water and turns the
   Sprayer off, so show the real state from these bits, not your own buttons.
