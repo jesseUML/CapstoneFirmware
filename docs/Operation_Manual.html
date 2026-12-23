@@ -58,7 +58,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr class="sub"><td></td><td><a href="#s4-limits">Automatic limits you will notice</a></td><td class="pg">4</td></tr>
 <tr><td class="n">5.</td><td><a href="#s5">Water: Soap, Main Water, Sprayer</a></td><td class="pg">4</td></tr>
 <tr class="sub"><td></td><td><a href="#s5-sides">Spray sides swap by themselves</a></td><td class="pg">5</td></tr>
-<tr><td class="n">6.</td><td><a href="#s6">End-of-travel switches</a></td><td class="pg">5</td></tr>
+<tr><td class="n">6.</td><td><a href="#s6">End-of-travel switches</a></td><td class="pg">6</td></tr>
 <tr><td class="n">7.</td><td><a href="#s7">Shutting down</a></td><td class="pg">6</td></tr>
 <tr><td class="n">8.</td><td><a href="#s8">Troubleshooting</a></td><td class="pg">7</td></tr>
 <tr><td class="n">9.</td><td><a href="#s9">Settings (for the maintainer)</a></td><td class="pg">8</td></tr>
@@ -73,7 +73,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><th>Part</th><th>What it does</th></tr>
 <tr><td><b>Remote</b> (handheld)</td><td>Joystick with four direction switches, a top trigger (Soap), a top button (Arm), four indicator LEDs. Sends commands to the vehicle about 20 times per second.</td></tr>
 <tr><td><b>Touchscreen</b> (attached to the remote)</td><td>Can do everything the joystick does, plus Main Water and Sprayer buttons. Wired to the remote by a short cable.</td></tr>
-<tr><td><b>Vehicle controller</b> (Waveshare 6-relay board)</td><td>Switches the water valves (main water, soap, sprayer and the left/right side banks) and the two winch motor relays (forward and reverse). Swaps the spray side by itself. Reads four end-of-travel switches and reports them back to the remote.</td></tr>
+<tr><td><b>Vehicle controller</b> (Waveshare 6-relay board)</td><td>Switches the water valves (main water, the plain-water sprayer path, the separate soap injector path, and the left/right side banks) and the two winch motor relays (forward and reverse). Swaps the spray side by itself. Reads four end-of-travel switches and reports them back to the remote.</td></tr>
 </table>
 
 <h2 id="s2">2. Before you start (every session)</h2>
@@ -135,8 +135,8 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <table>
 <tr><th>What you do (while armed)</th><th>What sprays</th></tr>
 <tr><td>Drive forward or reverse</td><td><b>Plain water</b> (Sprayer and Main Water open while the motor runs)</td></tr>
-<tr><td>Pull and hold the trigger (or touchscreen Soap)</td><td><b>Water and soap</b> for as long as it is held, moving or not. The soap injector needs water flowing, so water always runs with soap.</td></tr>
-<tr><td>Release the trigger while driving</td><td>Back to plain water</td></tr>
+<tr><td>Pull and hold the trigger (or touchscreen Soap)</td><td><b>Water and soap</b> (a mix) for as long as it is held, moving or not. Soap has its own injector and its own output to the nozzles, and the injector needs water flowing, so water always runs with it. <b>The plain-water spray stops while soap is on</b>; the two are never on together.</td></tr>
+<tr><td>Release the trigger while driving</td><td>Back to plain water (after a very short pause, about 0.05 s, while the nozzles change over)</td></tr>
 <tr><td>Release the trigger while stopped</td><td>Nothing</td></tr>
 <tr><td>Touchscreen Sprayer or Main Water button</td><td>Plain water while held, even when not driving</td></tr>
 <tr><td>Stop driving, release everything</td><td>Nothing</td></tr>
@@ -178,7 +178,8 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Motor stops mid-run</td><td>20 s run limit, link drop, or an end-of-travel switch opened. Check wiring.</td></tr>
 <tr><td>Drives the wrong way</td><td>Direction mapping is a configuration point. Tell the maintainer. Do not rewire the motor relays yourself.</td></tr>
 <tr><td>No water at all</td><td>Is the remote armed? No water flows while disarmed. Then check the water supply, relay and valve wiring.</td></tr>
-<tr><td>Plain water but no soap</td><td>Hold the trigger; soap only runs while it is held. If water flows but no soap comes out, check the soap supply and the injector.</td></tr>
+<tr><td>Plain water but no soap</td><td>Hold the trigger; soap only runs while it is held. If water flows but no soap comes out, check the soap supply and the soap injector.</td></tr>
+<tr><td>Plain water and soap seem to come out together</td><td>They never should. Stop, close the supply and report it: that means CH5 and CH6 (soap and sprayer relays) are both closed, a wiring or relay fault.</td></tr>
 <tr><td>Water sprays when it should not</td><td>Driving always sprays plain water. If water flows while disarmed or stopped with nothing held, press the E-stop, close the supply and report it.</td></tr>
 <tr><td>Water pauses for a moment every 5 seconds</td><td>Normal. The sides are swapping. If the pause is long, or water only ever sprays on one side, tell the maintainer: check the side relay (CH4) and the side valve wiring.</td></tr>
 <tr><td>Valve stays open</td><td>Press the E-stop and close the water supply. Report it. This is a fault.</td></tr>
@@ -197,7 +198,8 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Touchscreen heartbeat</td><td>150 ms</td><td><code>kDisplayHeartbeatMs</code>, Transmitter.ino</td></tr>
 <tr><td>All water needs Arm</td><td>On</td><td><code>kWaterNeedsArm</code>, Receiver.ino</td></tr>
 <tr><td>Plain-water spray while driving</td><td>On</td><td><code>kSprayerOnMovement</code>, Receiver.ino</td></tr>
-<tr><td>Soap forces water flow (injector)</td><td>On</td><td><code>kSoapNeedsWaterFlow</code>, Receiver.ino</td></tr>
+<tr><td>Soap forces Main Water open (injector needs flow)</td><td>On</td><td><code>kSoapNeedsWaterFlow</code>, Receiver.ino</td></tr>
+<tr><td>Gap when switching between soap and plain water</td><td>50 ms</td><td><code>kPathGapMs</code>, Receiver.ino</td></tr>
 <tr><td>Sprayer opens Main Water</td><td>On</td><td><code>kSprayerOpensMainWater</code>, Receiver.ino</td></tr>
 <tr><td>Spray sides swap automatically</td><td>On</td><td><code>kSideOscillate</code>, Receiver.ino</td></tr>
 <tr><td>Time on each side</td><td>5 s</td><td><code>kOscillateDwellMs</code>, Receiver.ino</td></tr>

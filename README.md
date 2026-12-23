@@ -99,8 +99,8 @@ both motor relays released):
 | CH2 | 2 | K2 coil: winch reverse |
 | CH3 | 41 | Main water: feeds the main bank plus the selected side bank |
 | CH4 | 42 | Side select: off = left/front bank, on = right/back bank |
-| CH5 | 45 | Soap bank |
-| CH6 | 46 | Sprayer bank |
+| CH5 | 45 | Soap: its own injector and output to the nozzles (water + soap) |
+| CH6 | 46 | Sprayer: plain-water path to the nozzles. Never on with CH5 |
 
 (`rx_pins` in `BoardPins.h`. The full wiring review is
 `docs/review/waveshare_wiring_review.md`.)
@@ -111,12 +111,17 @@ section of `Receiver.ino`):
 - **All water needs Arm** (`kWaterNeedsArm`). Disarmed = every valve closed,
   whatever buttons are pressed.
 - **Driving sprays plain water** (`kSprayerOnMovement`): while a motor relay is
-  really energized, the Sprayer bank and Main Water open. It stops with the
-  motor.
-- **Soap** only while the trigger (or touchscreen Soap) is held. The soap is
-  injected upstream of the sprayers and needs water flowing, so Soap also opens
-  the Sprayer bank and Main Water (`kSoapNeedsWaterFlow`). Soap never opens
-  without water.
+  really energized, the Sprayer path (CH6) and Main Water (CH3) open. It stops
+  with the motor.
+- **Soap** only while the trigger (or touchscreen Soap) is held. Soap has its
+  own injector and its own output to the nozzles (CH5), and what sprays is a
+  mix of water and soap. The injector needs water flowing, so Soap also opens
+  Main Water (`kSoapNeedsWaterFlow`). Soap never opens without water.
+- **Soap and the Sprayer are never on together.** Soap wins: while the trigger
+  is held the plain-water Sprayer closes, and it returns when the trigger is
+  released (if still driving or its button is held). When the nozzles switch
+  from one path to the other, both stay closed for 50 ms first
+  (`kPathGapMs`), so CH5 and CH6 can never overlap.
 - **Main Water** also opens from its touchscreen button, and whenever the
   Sprayer is on (`kSprayerOpensMainWater`).
 - **Sides alternate automatically** (`kSideOscillate`). While water is flowing,
@@ -278,7 +283,8 @@ button:
   feedback stops. After a transmitter reboot the receiver accepts the new
   sequence numbers once its link has been silent for `kLinkTimeoutMs`.
 - All water (Soap, Main Water, Sprayer) needs Arm; disarming closes every
-  valve. Driving sprays plain water; holding the trigger sprays water and soap.
+  valve. Driving sprays plain water; holding the trigger sprays water and soap instead
+  (never both at once).
 
 ## Touchscreen display link
 
@@ -319,8 +325,8 @@ GPIO16 to 3.3 V so the line does not float when the display is off.
   (CH6), Side 3 (CH4 on = right/back bank, off = left/front), Motor active 4,
   Motor inhibited 5. The side bit changes every 5 s while water flows. EoT
   bits 0-3 = EoT1-4 (set = tripped). Driving turns the Sprayer and Main Water
-  on by itself, and holding Soap turns on Soap, Sprayer and Main Water, so
-  show the real state from these bits, not your own buttons.
+  on by itself, and holding Soap turns on Soap and Main Water and turns the
+  Sprayer off, so show the real state from these bits, not your own buttons.
 
 ## Wire protocol summary
 

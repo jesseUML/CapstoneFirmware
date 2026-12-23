@@ -100,7 +100,7 @@ enum EotBit : uint8_t {
 // Receiver output status bits for FeedbackPacket.output_state.
 enum OutputBit : uint8_t {
   kOutMainWater = 0,  // relay CH3 energized: main water + the selected side bank
-  kOutSoap      = 1,  // relay CH5 energized: soap bank
+  kOutSoap      = 1,  // relay CH5 energized: soap path (water + soap, never with the sprayer)
   kOutSprayer   = 2,  // relay CH6 energized: sprayer bank
   kOutSideRight = 3,  // relay CH4 energized: right/back bank selected (0 = left/front).
                       // The receiver alternates this itself while water flows.

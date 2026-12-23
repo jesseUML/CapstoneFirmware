@@ -69,8 +69,8 @@ namespace rx_pins {
 //        alternates every few seconds while water flows (kSideOscillate) and
 //        is only ever changed while CH3 is off (see Receiver.ino
 //        driveSolenoids()).
-//   CH5  Soap bank
-//   CH6  Sprayer bank
+//   CH5  Soap: its own injector and output to the nozzles (water + soap)
+//   CH6  Sprayer: plain-water path to the nozzles. NEVER on with CH5.
 //
 // MOTOR: K1 and K2 are the two halves of a reversing pair. They are mutually
 // exclusive. Energizing both puts +12 V on both motor leads, and dropping
@@ -84,7 +84,7 @@ constexpr uint8_t kMotorD = 2;   // CH2 -> K2 (direction 2, "reverse")
 // soap and sprayer are downstream of it.
 constexpr uint8_t kSolMainWater = 41;  // CH3, main + selected side bank
 constexpr uint8_t kSolSide      = 42;  // CH4, side selector (HIGH = right/back)
-constexpr uint8_t kSolSoap      = 45;  // CH5, soap bank
+constexpr uint8_t kSolSoap      = 45;  // CH5, soap path (never with CH6)
 constexpr uint8_t kSolSprayer   = 46;  // CH6, sprayer bank
 // GPIO45/46 are ESP32-S3 strapping pins; verify on the bench that CH5/CH6
 // stay de-energized through reset and boot. The motor relays are on GPIO1/2,

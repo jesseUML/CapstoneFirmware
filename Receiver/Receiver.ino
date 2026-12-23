@@ -5,7 +5,8 @@
 // End-of-Travel microswitches, and send EoT + output state back.
 //
 // CHANNEL PLAN (see BoardPins.h): CH1 K1 forward, CH2 K2 reverse, CH3 main
-// water (+ selected side bank), CH4 side select, CH5 soap bank, CH6 sprayer
+// water (+ selected side bank), CH4 side select, CH5 soap (own injector and
+// output to the nozzles), CH6 plain-water sprayer. CH5 and CH6 are never on together.
 // bank.
 //
 // SAFETY MODEL
@@ -358,12 +359,18 @@ static const bool kWaterNeedsArm = true;
 // Plain-water spray turns on automatically while the motor is actually driving
 // (a contactor is energized), in either direction.
 static const bool kSprayerOnMovement = true;
-// Plumbing: soap is injected UPSTREAM of the sprayers, and the injector only
-// works with water flowing. So while Soap is on (trigger held), Main Water (CH3)
-// and the Sprayer bank (CH6) are forced open too: the water carries the soap
-// out through the sprayers. Soap never opens without water flowing. Keep true
-// for this plumbing.
+// Plumbing: soap has its OWN injector and its own output to the nozzles
+// (CH5), separate from the plain-water Sprayer path (CH6). What comes out is a
+// mix of water and soap, and the injector only works with water flowing
+// through it. So while Soap is on (trigger held), Main Water (CH3) is forced
+// open. Soap never opens without water flowing. Keep true for this plumbing.
 static const bool kSoapNeedsWaterFlow = true;
+// The soap path and the plain-water Sprayer path must NEVER be on together.
+// Soap wins: while the trigger is held the Sprayer closes, then returns when
+// the trigger is released (if driving or the Sprayer button is held). When
+// the nozzles switch from one path to the other, both stay closed for this
+// long first (break before make), so the two relays can never overlap.
+static const uint32_t kPathGapMs = 50;
 // The sprayer is downstream of Main Water, so whenever it is on, Main Water
 // opens too. Set false if the plumbing does not need it.
 static const bool kSprayerOpensMainWater = true;
@@ -399,6 +406,10 @@ static bool     g_sideRight     = false;  // CH4 state (false at boot = left/fro
 static bool     g_ch3On         = false;  // CH3 (main water) state
 static uint32_t g_ch3OffSince   = 0;      // when CH3 last went off
 static uint32_t g_sideChangedAt = 0;      // when CH4 last changed
+static bool     g_soapOn        = false;  // CH5 (soap path) state
+static bool     g_sprayerOn     = false;  // CH6 (plain-water sprayer path) state
+static uint32_t g_soapOffSince  = 0;      // when CH5 last went off
+static uint32_t g_sprayerOffSince = 0;    // when CH6 last went off
 
 // Oscillation state.
 static bool     g_oscActive    = false;   // water is flowing and the side is alternating
@@ -413,10 +424,10 @@ void allSolenoidsOff() {
   digitalWrite(rx_pins::kSolMainWater, LOW);
   digitalWrite(rx_pins::kSolSoap,      LOW);
   digitalWrite(rx_pins::kSolSprayer,   LOW);
-  if (g_ch3On) {
-    g_ch3On = false;
-    g_ch3OffSince = millis();
-  }
+  const uint32_t t = millis();
+  if (g_ch3On)     { g_ch3On = false;     g_ch3OffSince = t; }
+  if (g_soapOn)    { g_soapOn = false;    g_soapOffSince = t; }
+  if (g_sprayerOn) { g_sprayerOn = false; g_sprayerOffSince = t; }
 }
 
 // Apply valve requests plus the automatic rules. Call every loop pass AFTER
@@ -426,11 +437,15 @@ void driveSolenoids(uint32_t now) {
   // requests, and the motor cannot run disarmed), so disarmed = all closed.
   const bool moving = (g_motor.current != kDirStop);
   bool soap = g_wantSoap;
-  // Water flows on movement, on the Sprayer button, and whenever Soap is on
-  // (the injector needs flow).
-  bool sprayer = g_wantSprayer || (kSprayerOnMovement && moving) ||
-                 (kSoapNeedsWaterFlow && soap);
-  bool mainWater = g_wantMainWater || (kSprayerOpensMainWater && sprayer);
+  // Plain water sprays on movement and on the Sprayer button, but never while
+  // Soap is on: soap and plain water are separate paths to the nozzles and
+  // must not be open together. Soap wins.
+  bool sprayer = (g_wantSprayer || (kSprayerOnMovement && moving)) && !soap;
+  // Main Water feeds both paths: it opens for the sprayer, and for soap (the
+  // injector needs water flowing), or from its own button.
+  bool mainWater = g_wantMainWater ||
+                   (kSprayerOpensMainWater && sprayer) ||
+                   (kSoapNeedsWaterFlow && soap);
 
   // --- Which side do we want? ---
   // Remember whether any water is wanted BEFORE the changeover below closes it.
@@ -471,6 +486,19 @@ void driveSolenoids(uint32_t now) {
     soap = sprayer = mainWater = false;
   }
 
+  // --- Soap / Sprayer break-before-make. ---
+  // A path may only open once the other path is closed and has stayed closed
+  // for kPathGapMs, so CH5 and CH6 are never energized at the same time.
+  if (sprayer && !g_sprayerOn &&
+      (g_soapOn || (now - g_soapOffSince) < kPathGapMs)) {
+    sprayer = false;
+  }
+  if (soap && !g_soapOn &&
+      (g_sprayerOn || (now - g_sprayerOffSince) < kPathGapMs)) {
+    soap = false;
+  }
+  if (soap && sprayer) sprayer = false;  // invariant: never both (cannot happen)
+
   // Track CH3 so the next side change knows how long it has been off.
   if (mainWater) {
     g_ch3On = true;
@@ -478,10 +506,26 @@ void driveSolenoids(uint32_t now) {
     g_ch3On = false;
     g_ch3OffSince = now;
   }
+  // Track the two spray paths for the gap above.
+  if (soap) {
+    g_soapOn = true;
+  } else if (g_soapOn) {
+    g_soapOn = false;
+    g_soapOffSince = now;
+  }
+  if (sprayer) {
+    g_sprayerOn = true;
+  } else if (g_sprayerOn) {
+    g_sprayerOn = false;
+    g_sprayerOffSince = now;
+  }
 
-  digitalWrite(rx_pins::kSolSoap,      soap       ? HIGH : LOW);
-  digitalWrite(rx_pins::kSolMainWater, mainWater  ? HIGH : LOW);
-  digitalWrite(rx_pins::kSolSprayer,   sprayer    ? HIGH : LOW);
+  // Close first, open last, so CH5 and CH6 are never both HIGH.
+  if (!soap)    digitalWrite(rx_pins::kSolSoap,    LOW);
+  if (!sprayer) digitalWrite(rx_pins::kSolSprayer, LOW);
+  digitalWrite(rx_pins::kSolMainWater, mainWater ? HIGH : LOW);
+  if (soap)     digitalWrite(rx_pins::kSolSoap,    HIGH);
+  if (sprayer)  digitalWrite(rx_pins::kSolSprayer, HIGH);
 
   bitWrite(g_outputState, kOutSoap,      soap       ? 1 : 0);
   bitWrite(g_outputState, kOutMainWater, mainWater  ? 1 : 0);
@@ -549,7 +593,8 @@ void applyCommand(const CommandPacket& cmd, bool blockForward,
   //   pressure, whatever buttons are pressed. (CH3 main, CH5 soap, CH6 sprayer;
   //   CH4 picks the side and is sequenced separately.)
   //   Soap        : only while the trigger (or touchscreen Soap) is held. Its
-  //                 injector needs flow, so it also opens the water path.
+  //                 injector needs flow, so it also opens Main Water. It
+  //                 replaces the plain-water sprayer while held (never both).
   //   Main Water  : touchscreen button, and automatically under the rules in
   //                 driveSolenoids().
   //   Sprayer     : plain-water spray. Touchscreen button, and automatically
