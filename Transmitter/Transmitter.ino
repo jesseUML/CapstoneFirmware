@@ -17,9 +17,11 @@
 //     disarms. The client does not hold anything to operate.
 //   - Motion (stick directions) is only sent to the receiver while ARMED; the
 //     receiver also independently requires the kTxArmed status bit.
-//   - Auto-disarms (and requires a fresh press to re-arm) on ANY safety
-//     condition: a NEW EoT trip (from receiver), link loss, boot, or an inactivity
-//     timeout (armed but no stick input for kArmInactivityMs).
+//   - Auto-disarms (and requires a fresh press to re-arm) on link loss, boot,
+//     or an inactivity timeout (armed but no stick input for kArmInactivityMs).
+//   - An End-of-Travel trip does NOT disarm. The receiver stops the motor and
+//     blocks only the direction that switch limits, so the operator stays armed
+//     and can drive the other way (forward limit: no forward, reverse allowed).
 //   - Water (Soap, Main Water, Sprayer) is also gated by Arm, on the RECEIVER
 //     (kWaterNeedsArm): disarmed = no valve opens. Button bits are still sent
 //     while disarmed; the receiver ignores them.
@@ -36,8 +38,8 @@
 //     - Arm from the display toggles like the physical button (edge only).
 //   The joystick keeps working with no display attached.
 //
-// LED BEHAVIOR (priority order; link loss and EoT trips show even when
-// disarmed, because they cause the disarm)
+// LED BEHAVIOR (priority order; link loss and EoT trips show whether or not
+// the remote is armed)
 //   Link lost      : all four blink together (EoT state unknown).
 //   Any EoT tripped: each LED shows its switch (switch i -> LED i). Steady while
 //                    disarmed, flashing (2 Hz) while armed.
@@ -119,7 +121,6 @@ static volatile uint16_t g_fbSeq = 0;          // last command seq the receiver 
 // Arm state (latching toggle).
 // ---------------------------------------------------------------------------
 static bool     g_armed = false;
-static uint8_t  g_prevEot = 0;         // EoT bits seen on the previous pass
 // Set when Arm is pressed while a direction is already held. Motion is not sent
 // until every direction input has been released once, so arming never starts
 // the winch by itself.
@@ -278,7 +279,7 @@ void updateLeds(uint32_t now, bool linkLost) {
   };
 
   // Priority: link lost, then EoT trips, then the arm state. Link loss and EoT
-  // trips also disarm the remote, so they must show whether or not it is armed.
+  // trips show whether or not the remote is armed.
   if (linkLost) {
     // EoT state unknown: blink all four together.
     bool on = ((now / kBlinkIntervalMs) & 1U) != 0;
@@ -421,7 +422,6 @@ void loop() {
   haveFb = g_haveFeedback;
   lastFb = g_lastFeedbackMs;
   fbSeq  = g_fbSeq;
-  uint8_t eot = g_eotState;
   portEXIT_CRITICAL(&g_mux);
   // Read the clock AFTER the snapshot of lastFb (the callback can stamp it
   // after the loop-top `now`; that would wrap to ~4e9 and look like link loss).
@@ -429,10 +429,6 @@ void loop() {
   const bool ackStale =
       static_cast<uint16_t>(g_seq - fbSeq) > kMaxAckLag;  // receiver ignoring us
   const bool linkLost = !haveFb || fbAge > kLinkTimeoutMs || ackStale;
-  // A NEW trip (a bit that was clear on the previous pass) disarms. A switch
-  // that is already tripped does not: the operator can re-arm and drive AWAY
-  // from the limit, because the receiver blocks only the tripped direction.
-  const bool newEotTrip = ((eot & 0x0F) & static_cast<uint8_t>(~g_prevEot)) != 0;
 
   // --- Arm button (joystick or touchscreen): latching toggle on press ---
   const bool joyArmEdge = armPressedEdge(now);  // call every pass (tracks edge)
@@ -448,9 +444,6 @@ void loop() {
     if (linkLost) {
       g_armed = false;
       Serial.println(F("[tx] disarmed (link lost)"));
-    } else if (newEotTrip) {
-      g_armed = false;
-      Serial.println(F("[tx] disarmed (EoT)"));
     } else {
       // Inactivity: any stick direction keeps it alive. (Soap intentionally
       // does NOT count — CONFIG POINT: add `|| soap` to include it.)
@@ -465,10 +458,6 @@ void loop() {
   }
 
   if (!g_armed || (dirs & kMotionDirMask) == 0) g_needRelease = false;
-
-  // Remember EoT bits only while the link is alive, so stale bits after a link
-  // loss are never mistaken for a trip state.
-  if (!linkLost) g_prevEot = eot & 0x0F;
 
   // --- LEDs ---
   updateLeds(now, linkLost);

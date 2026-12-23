@@ -152,7 +152,7 @@ K1 (forward) and K2 (reverse), whose coils are switched by relays CH1/CH2
   this to the individual user.
   - **First-move dwell waiver** (`#define WAIVE_START_DWELL_ON_FRESH_ARM`,
     enabled by default): the dwell is skipped for the first move right after a
-    fresh arm, so the operator can drive off a limit immediately on re-arming
+    fresh arm, so the operator can start moving immediately after arming
     without holding the stick. Later moves still use the full dwell. Comment
     the define out to always require the dwell.
 - **Task watchdog** (`kWdtTimeoutMs`, default 1 s): `loop()` must feed the
@@ -168,10 +168,10 @@ K1 (forward) and K2 (reverse), whose coils are switched by relays CH1/CH2
   single direction cannot run longer than this without the command returning
   to stop first. Bounds a stuck input or a failed EoT. After a trip the
   operator must release to stop and re-command to resume.
-- After a NEW EoT trip the remote disarms. The operator re-arms and drives away
-  from the limit (the receiver blocks only the tripped direction); the first
-  move after re-arming waives the start dwell. Held directions at arm time must
-  be released first.
+- An EoT trip does NOT disarm the remote. If the forward limit trips, the motor
+  stops and forward is blocked, but the operator stays armed and can drive
+  reverse straight away (after the normal start dwell), and the same the other
+  way round. The block lifts as soon as the switch closes again.
 - The max-run timer restarts after any stop request, including a heartbeat gap
   or an EoT block, so a stuck input on a flaky link can run again for up to
   20 s after each gap.
@@ -267,12 +267,12 @@ button:
   sustained hold.
 - While armed, stick directions drive the motor. While disarmed, the remote
   sends zero directions and the receiver holds the motor stopped.
-- **Auto-disarms** (requires a fresh press to re-arm) on any safety condition:
-  a NEW EoT trip, link loss, boot, or an inactivity timeout (`kArmInactivityMs`,
-  default 30 s with no stick input; set 0 to disable).
-- An EoT switch that is already tripped does not block re-arming. The operator can
-  re-arm and drive away from the limit; the receiver blocks only the direction
-  that switch limits.
+- **Auto-disarms** (requires a fresh press to re-arm) on link loss, boot, or an
+  inactivity timeout (`kArmInactivityMs`, default 30 s with no stick input; set 0
+  to disable).
+- **An EoT trip does not disarm.** The receiver stops the motor and blocks only
+  the direction that switch limits; the remote stays armed and the other
+  direction still works.
 - The receiver independently requires the `kTxArmed` status bit before moving
   the motor, so a misbehaving transmitter cannot drive motion.
 - Arming never starts the winch by itself: if a direction is already held when

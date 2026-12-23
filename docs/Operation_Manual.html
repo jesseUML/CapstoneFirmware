@@ -127,7 +127,8 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <tr><td>Everything shuts off about 0.3 s after the link is lost</td><td>Link timeout. Motor and all valves go to the safe (off) state.</td></tr>
 <tr><td>Motor stops after 20 s of continuous running</td><td>Maximum run time. Release the stick, then push again to continue.</td></tr>
 <tr><td>Remote disarms after 30 s with no stick input</td><td>Inactivity timeout. Press Arm again.</td></tr>
-<tr><td>Remote disarms when an end-of-travel switch newly trips, or when the link is lost</td><td>Safety disarm. Press Arm again once the cause is clear. You can re-arm while a switch is still tripped (see section 6).</td></tr>
+<tr><td>Remote disarms when the link is lost</td><td>Safety disarm. Press Arm again once the link is back.</td></tr>
+<tr><td>An end-of-travel trip stops the motor in that direction but does <b>not</b> disarm</td><td>You stay armed and can drive the other way straight away (see section 6).</td></tr>
 </table>
 
 <h2 id="s5">5. Water: Soap, Main Water, Sprayer</h2>
@@ -143,7 +144,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 </table>
 <ul>
 <li>Plain-water spray stops when the motor stops (stick released, end-of-travel stop, 20 s run limit, or a lost link).</li>
-<li>When the remote disarms for any reason (Arm pressed, end-of-travel trip, link loss, 30 s inactivity), all water stops, including Soap.</li>
+<li>When the remote disarms for any reason (Arm pressed, link loss, 30 s inactivity), all water stops, including Soap. An end-of-travel trip only stops the motor, so the plain-water spray stops with it but the remote stays armed.</li>
 <li>Each input only works while it is held (or while the touchscreen button is showing "on"). The touchscreen must keep refreshing at least every 0.15 s. If it freezes, crashes or is unplugged, its valves close within about a quarter of a second. If the wireless link drops, everything closes within 0.3 s.</li>
 </ul>
 
@@ -158,7 +159,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 
 <h2 id="s6">6. End-of-travel switches</h2>
 <p>Four normally-closed switches report the vehicle's limits. An <b>open</b> switch means end of travel <b>or</b> a broken wire or unplugged connector. All of these stop the motor. Switches 1 and 2 limit <b>forward</b>; switches 3 and 4 limit <b>reverse</b>. This mapping is a default and must be checked on the bench (section 10).</p>
-<p><b>Stopping at a limit.</b> When a switch newly trips, the motor stops and the remote disarms. Press Arm again, then drive <b>away</b> from the limit (switches 1 and 2 block forward only, switches 3 and 4 block reverse only). Driving further into the limit is blocked. The first move after arming starts immediately. A tripped switch stays on the LEDs (steady when disarmed, flashing when armed) until it closes again. If a direction is held while you press Arm, release it and push again.</p>
+<p><b>Stopping at a limit.</b> When a switch opens, the motor stops moving toward that limit, and that direction stays blocked while the switch is open. <b>The remote stays armed.</b> If the forward limit trips you cannot go forward, but you can go backwards straight away: hold DOWN (it starts after the usual quarter-second hold). The same applies the other way round for the reverse limits. Switches 1 and 2 block forward only, switches 3 and 4 block reverse only. The tripped switch's LED flashes while it is open, and the block lifts as soon as the switch closes again.</p>
 <p>If switches limiting both directions are tripped, or a wire is broken on the side you need, the vehicle cannot be driven with the remote. Free it by hand following your site procedure.</p>
 
 <h2 id="s7">7. Shutting down</h2>
@@ -173,7 +174,8 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <table>
 <tr><th>Problem</th><th>Check</th></tr>
 <tr><td>Will not arm (all four LEDs blink)</td><td>Vehicle controller powered? Remote in range? Both on wireless channel 1 (default)? If either board was replaced, its address must be updated in the firmware (the remote and vehicle only talk to each other's pinned addresses; see section 9).</td></tr>
-<tr><td>Disarms right after driving starts</td><td>An end-of-travel switch just tripped or the link dropped. Look at the LEDs, press Arm and drive away from the limit.</td></tr>
+<tr><td>Stops and will not go one way</td><td>An end-of-travel switch is open, or its wire is broken (that reads as open). Look at which LED is flashing and drive the other way. If neither direction works, both limits are open: free the vehicle by hand.</td></tr>
+<tr><td>Disarms right after driving starts</td><td>The link dropped or the 30 s inactivity timeout ran out. Check the LEDs, then press Arm.</td></tr>
 <tr><td>Arms but will not drive</td><td>E-stop pressed? Motor power on? You need to hold the stick 0.25 s after the first move.</td></tr>
 <tr><td>Motor stops mid-run</td><td>20 s run limit, link drop, or an end-of-travel switch opened. Check wiring.</td></tr>
 <tr><td>Drives the wrong way</td><td>Direction mapping is a configuration point. Tell the maintainer. Do not rewire the motor relays yourself.</td></tr>
@@ -213,7 +215,7 @@ Draft: the firmware described here has not been compiled or bench-tested at the 
 <h2 id="s10">10. Not yet verified</h2>
 <p>These items were assumed or not tested when this manual was written. Do not rely on them until someone checks them on the actual vehicle.</p>
 <ul>
-<li>The firmware has not been compiled or run on the hardware. An independent code review (docs/review) found and led to fixes for several logic bugs that only a bench or simulation test would otherwise catch. This includes the LED and re-arm-at-a-limit behavior described above, which were changed after the first draft of this manual.</li>
+<li>The firmware has not been compiled or run on the hardware. An independent code review (docs/review) found and led to fixes for several logic bugs that only a bench or simulation test would otherwise catch. This includes the LED and stay-armed-at-a-limit behavior described above, which were changed after the first draft of this manual.</li>
 <li>Which motor relay (K1 or K2) is physically forward, and which end-of-travel switch limits which direction.</li>
 <li>That the relay outputs on GPIO45 and GPIO46 (strapping pins, now soap and sprayer) stay off through reset and boot.</li>
 <li>The winch motor's stall and running current, and that K1 and K2 are rated above it. The board's relays only switch the K1/K2 coils and the valves.</li>

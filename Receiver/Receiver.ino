@@ -20,7 +20,9 @@
 //   - All outputs boot OFF and stay OFF until a valid, fresh command arrives.
 //   - If the link goes stale (no valid packets within kLinkTimeoutMs), every
 //     output is forced to its safe state.
-//   - Any EoT trip forces both motor relays off regardless of command.
+//   - A tripped EoT switch stops the motor if it is moving toward that limit and
+//     blocks that direction only; the other direction still works, and the
+//     remote stays armed.
 //   - The side selector (CH4) only moves while the water path is closed.
 //
 // WHAT IS VERIFIED vs ASSUMED
